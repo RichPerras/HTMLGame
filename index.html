@@ -91,14 +91,7 @@
             color: #111111;
             transform: scale(0.96);
         }
-        .center-controls {
-            display: flex;
-            flex-direction: column;
-            gap: 6px;
-            align-items: center;
-        }
-        .fullscreen-button,
-        .sound-button {
+        .fullscreen-button {
             width: 44px;
             height: 44px;
             font-size: 22px;
@@ -106,7 +99,22 @@
             border-color: rgba(255, 255, 255, 0.45);
         }
         .sound-button {
-            font-size: 19px;
+            position: absolute;
+            top: calc(8px + env(safe-area-inset-top));
+            right: calc(8px + env(safe-area-inset-right));
+            z-index: 3;
+            width: 40px;
+            height: 40px;
+            border: 1px solid rgba(255, 255, 255, 0.45);
+            border-radius: 50%;
+            background: rgba(20, 20, 20, 0.55);
+            color: #ffffff;
+            font-size: 18px;
+            line-height: 1;
+            touch-action: none;
+            user-select: none;
+            -webkit-user-select: none;
+            -webkit-tap-highlight-color: transparent;
         }
         @media (pointer: coarse) {
             html, body {
@@ -145,7 +153,7 @@
         }
         @media (pointer: coarse) and (orientation: portrait) {
             .touch-controls {
-                min-height: 116px;
+                min-height: 100px;
                 padding-right: max(8px, env(safe-area-inset-right));
                 padding-left: max(8px, env(safe-area-inset-left));
             }
@@ -154,15 +162,14 @@
                 width: clamp(54px, 15.5vw, 68px);
                 height: clamp(54px, 15.5vw, 68px);
             }
-            .fullscreen-button,
-            .sound-button {
+            .fullscreen-button {
                 width: 40px;
                 height: 40px;
             }
         }
         @media (pointer: coarse) and (orientation: landscape) {
             .touch-controls {
-                min-height: 92px;
+                min-height: 84px;
                 padding-top: 8px;
                 padding-bottom: calc(8px + env(safe-area-inset-bottom));
             }
@@ -170,10 +177,9 @@
                 width: 64px;
                 height: 64px;
             }
-            .fullscreen-button,
-            .sound-button {
-                width: 36px;
-                height: 36px;
+            .fullscreen-button {
+                width: 42px;
+                height: 42px;
             }
         }
         .instructions { display: none; }
@@ -208,16 +214,14 @@
     <h1>Jeu de Plateforme & Emojis - Compétition</h1>
     <div class="game-shell" id="gameShell">
         <canvas id="gameCanvas" width="800" height="400"></canvas>
+        <button class="sound-button" id="soundButton" type="button" aria-label="Couper le son" aria-pressed="true" title="Son">🔊</button>
         <div class="touch-controls" id="touchControls" aria-label="Contrôles tactiles">
             <div class="touch-cluster">
                 <button class="touch-button" type="button" data-touch-action="left" aria-label="Aller à gauche">◀</button>
                 <button class="touch-button" type="button" data-touch-action="right" aria-label="Aller à droite">▶</button>
                 <button class="touch-button" type="button" data-touch-action="down" aria-label="Descendre à travers une plateforme">▼</button>
             </div>
-            <div class="center-controls">
-                <button class="touch-button fullscreen-button" id="fullscreenButton" type="button" aria-label="Passer en plein écran" title="Plein écran">⛶</button>
-                <button class="touch-button sound-button" id="soundButton" type="button" aria-label="Couper le son" aria-pressed="true" title="Son">🔊</button>
-            </div>
+            <button class="touch-button fullscreen-button" id="fullscreenButton" type="button" aria-label="Passer en plein écran" title="Plein écran">⛶</button>
             <div class="touch-cluster">
                 <button class="touch-button" type="button" data-touch-action="shoot" aria-label="Tirer">●<small>Tir</small></button>
                 <button class="touch-button" type="button" data-touch-action="jump" aria-label="Sauter ou valider">▲<small>Saut</small></button>
