@@ -91,12 +91,22 @@
             color: #111111;
             transform: scale(0.96);
         }
-        .fullscreen-button {
+        .center-controls {
+            display: flex;
+            flex-direction: column;
+            gap: 6px;
+            align-items: center;
+        }
+        .fullscreen-button,
+        .sound-button {
             width: 44px;
             height: 44px;
             font-size: 22px;
             background: transparent;
             border-color: rgba(255, 255, 255, 0.45);
+        }
+        .sound-button {
+            font-size: 19px;
         }
         @media (pointer: coarse) {
             html, body {
@@ -144,7 +154,8 @@
                 width: clamp(54px, 15.5vw, 68px);
                 height: clamp(54px, 15.5vw, 68px);
             }
-            .fullscreen-button {
+            .fullscreen-button,
+            .sound-button {
                 width: 40px;
                 height: 40px;
             }
@@ -159,9 +170,10 @@
                 width: 64px;
                 height: 64px;
             }
-            .fullscreen-button {
-                width: 42px;
-                height: 42px;
+            .fullscreen-button,
+            .sound-button {
+                width: 36px;
+                height: 36px;
             }
         }
         .instructions { display: none; }
@@ -202,7 +214,10 @@
                 <button class="touch-button" type="button" data-touch-action="right" aria-label="Aller à droite">▶</button>
                 <button class="touch-button" type="button" data-touch-action="down" aria-label="Descendre à travers une plateforme">▼</button>
             </div>
-            <button class="touch-button fullscreen-button" id="fullscreenButton" type="button" aria-label="Passer en plein écran" title="Plein écran">⛶</button>
+            <div class="center-controls">
+                <button class="touch-button fullscreen-button" id="fullscreenButton" type="button" aria-label="Passer en plein écran" title="Plein écran">⛶</button>
+                <button class="touch-button sound-button" id="soundButton" type="button" aria-label="Couper le son" aria-pressed="true" title="Son">🔊</button>
+            </div>
             <div class="touch-cluster">
                 <button class="touch-button" type="button" data-touch-action="shoot" aria-label="Tirer">●<small>Tir</small></button>
                 <button class="touch-button" type="button" data-touch-action="jump" aria-label="Sauter ou valider">▲<small>Saut</small></button>
@@ -210,7 +225,7 @@
         </div>
     </div>
     <div id="editorNamePanel" hidden>Nom du tableau : <input id="editorLevelName" type="text" maxlength="40"></div>
-    <div class="instructions"><b>Clavier :</b> flèches, <b>Espace</b> pour tirer. <b>Manette PSOne Mini :</b> stick/croix directionnelle, <b>Croix</b> pour sauter, <b>Carré</b> ou gâchette droite pour tirer, <b>Start</b> pour valider. <b>Tactile :</b> boutons à l’écran pour se déplacer, descendre, tirer et sauter.</div>
+    <div class="instructions"><b>Clavier :</b> flèches, <b>Espace</b> pour tirer. <b>Manette PSOne Mini :</b> stick/croix directionnelle, <b>Croix</b> pour sauter, <b>Carré</b> ou gâchette droite pour tirer, <b>Start</b> pour valider. <b>Tactile :</b> boutons à l’écran pour se déplacer, descendre, tirer et sauter. <b>M</b> pour couper ou remettre le son.</div>
 
     <script>
         const canvas = document.getElementById("gameCanvas");
@@ -236,6 +251,136 @@
         resizeGameCanvas();
 
         const SHEETDB_URL = "https://sheetdb.io/api/v1/exp6qwvzmrmzk";
+
+        let audioContext = null;
+        let masterGain = null;
+        let soundEnabled = localStorage.getItem("htmlgame-sound-enabled") !== "false";
+
+        function updateSoundButton() {
+            const button = document.getElementById("soundButton");
+            if (!button) return;
+            button.textContent = soundEnabled ? "🔊" : "🔇";
+            button.setAttribute("aria-label", soundEnabled ? "Couper le son" : "Remettre le son");
+            button.setAttribute("aria-pressed", String(soundEnabled));
+        }
+
+        function ensureAudio() {
+            if (!soundEnabled) return null;
+            const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContextClass) return null;
+            if (!audioContext) {
+                audioContext = new AudioContextClass();
+                masterGain = audioContext.createGain();
+                masterGain.gain.value = 0.32;
+                const compressor = audioContext.createDynamicsCompressor();
+                masterGain.connect(compressor);
+                compressor.connect(audioContext.destination);
+            }
+            if (audioContext.state === "suspended") audioContext.resume();
+            return audioContext;
+        }
+
+        function playTone(startFrequency, endFrequency, duration, type = "sine", volume = 0.5, delay = 0) {
+            const context = ensureAudio();
+            if (!context || !masterGain) return;
+            const startTime = context.currentTime + delay;
+            const oscillator = context.createOscillator();
+            const gain = context.createGain();
+            oscillator.type = type;
+            oscillator.frequency.setValueAtTime(Math.max(20, startFrequency), startTime);
+            oscillator.frequency.exponentialRampToValueAtTime(Math.max(20, endFrequency), startTime + duration);
+            gain.gain.setValueAtTime(0.0001, startTime);
+            gain.gain.exponentialRampToValueAtTime(volume, startTime + 0.012);
+            gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+            oscillator.connect(gain);
+            gain.connect(masterGain);
+            oscillator.start(startTime);
+            oscillator.stop(startTime + duration + 0.02);
+        }
+
+        function playNoise(duration, filterFrequency, volume = 0.35, delay = 0, filterType = "lowpass") {
+            const context = ensureAudio();
+            if (!context || !masterGain) return;
+            const startTime = context.currentTime + delay;
+            const sampleCount = Math.max(1, Math.floor(context.sampleRate * duration));
+            const buffer = context.createBuffer(1, sampleCount, context.sampleRate);
+            const data = buffer.getChannelData(0);
+            for (let i = 0; i < sampleCount; i++) {
+                data[i] = (Math.random() * 2 - 1) * (1 - i / sampleCount);
+            }
+            const source = context.createBufferSource();
+            const filter = context.createBiquadFilter();
+            const gain = context.createGain();
+            source.buffer = buffer;
+            filter.type = filterType;
+            filter.frequency.value = filterFrequency;
+            gain.gain.setValueAtTime(volume, startTime);
+            gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+            source.connect(filter);
+            filter.connect(gain);
+            gain.connect(masterGain);
+            source.start(startTime);
+        }
+
+        function playSound(name) {
+            if (!soundEnabled) return;
+            switch (name) {
+                case "jump":
+                    playTone(320, 760, 0.16, "square", 0.22);
+                    break;
+                case "shoot":
+                    playTone(920, 170, 0.1, "sawtooth", 0.2);
+                    playNoise(0.07, 3200, 0.12, 0, "highpass");
+                    break;
+                case "collect":
+                    playTone(880, 880, 0.09, "sine", 0.32);
+                    playTone(1318, 1318, 0.14, "sine", 0.3, 0.07);
+                    break;
+                case "enemy":
+                    playTone(240, 55, 0.24, "triangle", 0.42);
+                    playNoise(0.2, 750, 0.3);
+                    break;
+                case "death":
+                    playTone(440, 65, 0.5, "sawtooth", 0.3);
+                    playNoise(0.35, 520, 0.24);
+                    break;
+                case "extraLife":
+                    [523, 659, 784, 1047].forEach((frequency, index) =>
+                        playTone(frequency, frequency, 0.16, "triangle", 0.32, index * 0.09));
+                    break;
+                case "levelClear":
+                    [523, 659, 784].forEach((frequency, index) =>
+                        playTone(frequency, frequency, 0.2, "triangle", 0.34, index * 0.12));
+                    break;
+                case "victory":
+                    [523, 659, 784, 1047, 784, 1047].forEach((frequency, index) =>
+                        playTone(frequency, frequency, 0.24, "triangle", 0.34, index * 0.15));
+                    break;
+                case "gameOver":
+                    [392, 330, 262, 196].forEach((frequency, index) =>
+                        playTone(frequency, frequency * 0.94, 0.28, "triangle", 0.32, index * 0.2));
+                    break;
+                case "confirm":
+                    playTone(440, 440, 0.08, "triangle", 0.28);
+                    playTone(660, 660, 0.13, "triangle", 0.28, 0.07);
+                    break;
+                case "click":
+                    playTone(620, 520, 0.06, "triangle", 0.2);
+                    break;
+            }
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            localStorage.setItem("htmlgame-sound-enabled", String(soundEnabled));
+            updateSoundButton();
+            if (soundEnabled) playSound("confirm");
+        }
+
+        function shootBullet() {
+            bullets.push({ x: player.x + player.width / 2, y: player.y + player.height / 2, radius: 5, vx: player.facing * 8 });
+            playSound("shoot");
+        }
 
         let gameState = "MENU";
         let deathTimer = 0;
@@ -552,12 +697,14 @@
             
             gameState = "DYING";
             deathTimer = 50;
+            playSound("death");
             createExplosion(player.x + player.width / 2, player.y + player.height / 2, "#F44336", 30);
             triggerFlash("rgba(255, 0, 0, 0.5)", 25);
             lives--;
         }
 
         function triggerLevelClear() {
+            playSound("levelClear");
             if (customMode) {
                 gameState = "CUSTOM_COMPLETE";
                 createFirework(canvas.width / 2, canvas.height / 2);
@@ -581,6 +728,8 @@
         }
 
         function handleConfirmAction() {
+            ensureAudio();
+            if (["MENU", "CUSTOM_COMPLETE", "LEVEL_WAITING", "GAMEOVER"].includes(gameState)) playSound("confirm");
             if (gameState === "MENU") {
                 startGame();
             } else if (gameState === "CUSTOM_COMPLETE") {
@@ -666,10 +815,11 @@
         }
 
         canvas.addEventListener("pointerdown", event => {
+            ensureAudio();
             const { x, y } = canvasPoint(event);
 
             if (gameState === "MENU") {
-                if (y >= 300 && y < 350) startGame();
+                if (y >= 300 && y < 350) { playSound("confirm"); startGame(); }
                 else if (y >= 350) {
                     customListOffset = 0;
                     gameState = "CUSTOM_LEVELS";
@@ -795,6 +945,11 @@
         });
 
         window.addEventListener("keydown", (e) => {
+            ensureAudio();
+            if (e.code === "KeyM" && !e.repeat) {
+                toggleSound();
+                return;
+            }
             if ((gameState === "MENU" && e.code === "Space") ||
                 (["LEVEL_WAITING", "GAMEOVER", "VICTORY"].includes(gameState) && (e.code === "Space" || e.code === "Enter"))) {
                 handleConfirmAction();
@@ -802,7 +957,7 @@
             }
 
             if (gameState === "PLAYING" && e.code === "Space") {
-                bullets.push({ x: player.x + player.width / 2, y: player.y + player.height / 2, radius: 5, vx: player.facing * 8 });
+                shootBullet();
             }
 
             keys[e.code] = true;
@@ -837,7 +992,13 @@
             touchInput.up = activeActions.has("jump");
             touchInput.down = activeActions.has("down");
             if (!touchInput.down) player.ignorePlatform = null;
-            document.getElementById("fullscreenButton").addEventListener("click", async event => {
+            updateSoundButton();
+        document.getElementById("soundButton").addEventListener("click", event => {
+            event.preventDefault();
+            toggleSound();
+        });
+
+        document.getElementById("fullscreenButton").addEventListener("click", async event => {
             event.preventDefault();
             try {
                 if (document.fullscreenElement) {
@@ -871,7 +1032,7 @@
                 refreshTouchInput();
 
                 if (action === "shoot" && gameState === "PLAYING") {
-                    bullets.push({ x: player.x + player.width / 2, y: player.y + player.height / 2, radius: 5, vx: player.facing * 8 });
+                    shootBullet();
                 } else if ((action === "jump" || action === "shoot") && gameState !== "PLAYING") {
                     handleConfirmAction();
                 }
@@ -916,7 +1077,7 @@
 
             if (justPressed(jumpButtonIndex) || justPressed(9)) handleConfirmAction();
             if (gameState === "PLAYING" && (justPressed(shootButtonIndex) || justPressed(5) || justPressed(7))) {
-                bullets.push({ x: player.x + player.width / 2, y: player.y + player.height / 2, radius: 5, vx: player.facing * 8 });
+                shootBullet();
             }
             if (gameState === "PLAYING" && justPressed(jumpButtonIndex)) gamepadInput.up = true;
 
@@ -944,6 +1105,7 @@
                 if (deathTimer <= 0) {
                     if (lives <= 0) {
                         gameState = "GAMEOVER";
+                        playSound("gameOver");
                         if (!scoreSubmitted && score > 0) {
                             scoreSubmitted = true;
                             let playerName = prompt("Game Over ! Entrez votre nom pour le classement mondial :", "Joueur");
@@ -963,6 +1125,7 @@
                 levelClearTimer--;
                 if (levelClearTimer <= 0) {
                     gameState = level >= PRESET_LEVELS.length - 1 ? "VICTORY" : "LEVEL_WAITING";
+                    if (gameState === "VICTORY") playSound("victory");
                 }
                 return;
             }
@@ -990,8 +1153,9 @@
             else { player.vx = 0; }
 
             if ((keys["ArrowUp"] || gamepadInput.up || touchInput.up) && player.grounded) {
-                player.vy = player.jumpPower; 
-                player.grounded = false; 
+                player.vy = player.jumpPower;
+                player.grounded = false;
+                playSound("jump");
                 player.ignorePlatform = null;
             }
 
@@ -1038,6 +1202,7 @@
                         enemy.alive = false;
                         score += 25;
                         createExplosion(enemy.x + enemy.width / 2, enemy.y + enemy.height / 2, "#FFEB3B", 15);
+                        playSound("enemy");
                         triggerFlash("rgba(255, 255, 0, 0.3)", 10);
                         bulletHit = true; break;
                     }
@@ -1073,7 +1238,13 @@
                         score += 50;
                         createExplosion(t.x, t.y, "#4CAF50", 12);
                         triggerFlash("rgba(0, 255, 0, 0.2)", 10);
-                        if (score >= nextLifeMilestone) { lives++; nextLifeMilestone += 250; }
+                        if (score >= nextLifeMilestone) {
+                            lives++;
+                            nextLifeMilestone += 250;
+                            playSound("extraLife");
+                        } else {
+                            playSound("collect");
+                        }
                     }
                 }
                 if (!t.collected) allCollected = false;
