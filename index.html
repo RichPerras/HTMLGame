@@ -930,6 +930,7 @@
             pollGamepad();
 
             if (spawnProtectionTimer > 0) spawnProtectionTimer--;
+            if (flashTimer > 0) flashTimer--;
 
             for (let i = particles.length - 1; i >= 0; i--) {
                 let p = particles[i];
@@ -1300,7 +1301,7 @@
             });
 
             if (flashTimer > 0 && screenFlashColor) {
-                ctx.fillStyle = screenFlashColor; ctx.fillRect(0, 0, canvas.width, canvas.height); flashTimer--;
+                ctx.fillStyle = screenFlashColor; ctx.fillRect(0, 0, canvas.width, canvas.height);
             }
 
             if (gameState === "LEVEL_WAITING") {
@@ -1360,8 +1361,28 @@
             }
         }
 
-        function loop() { update(); draw(); requestAnimationFrame(loop); }
-        loop();
+        // Boucle à pas fixe : la simulation avance toujours à 60 pas/seconde,
+        // quel que soit le taux de rafraîchissement de l'écran (60, 90, 120 Hz...).
+        // Sans ça, un écran 120 Hz faisait tourner le jeu deux fois trop vite.
+        const STEP_MS = 1000 / 60;
+        let lastFrameTime = null;
+        let accumulator = 0;
+        function loop(timestamp) {
+            if (lastFrameTime === null) lastFrameTime = timestamp;
+            // Plafonner le temps écoulé (retour d'onglet, pause) pour éviter un saut brutal
+            accumulator += Math.min(timestamp - lastFrameTime, 250);
+            lastFrameTime = timestamp;
+            let steps = 0;
+            while (accumulator >= STEP_MS && steps < 5) {
+                update();
+                accumulator -= STEP_MS;
+                steps++;
+            }
+            if (steps === 5) accumulator = 0; // on abandonne le retard plutôt que de spiraler
+            draw();
+            requestAnimationFrame(loop);
+        }
+        requestAnimationFrame(loop);
     </script>
 </body>
 </html>
