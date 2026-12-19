@@ -561,17 +561,22 @@
                 lvlData.platforms.push({ x: 0, y: 360, width: 180, height: 40, type: "normal", visible: true, isGround: true });
 
                 let numPlats = 4 + Math.floor(l / 10); // 4 plateformes au début, jusqu'à 8
-                let lastX = 180, lastY = 360;
+                let pWidth = Math.max(65, 105 - (l * 0.8)); // plateformes de plus en plus étroites
+                // Répartition sur toute la largeur : pas régulier + jitter borné,
+                // pour éviter l'empilement au plafond de droite aux niveaux avancés.
+                let xStart = 200, xEnd = 760 - pWidth;
+                let step = numPlats > 1 ? (xEnd - xStart) / (numPlats - 1) : 0;
+                let lastY = 360;
 
                 for (let i = 0; i < numPlats; i++) {
-                    let pWidth = Math.max(65, 105 - (l * 0.8)); // plateformes de plus en plus étroites
-                    let pY = lastY - (30 + rand() * 45); // montée de 30 à 75 px (saut max ~120)
-                    if (pY < 90) pY = 90 + rand() * 40;
-                    if (pY > 300) pY = 300;
-
-                    let maxGap = 55 + Math.min(45, l); // écarts plus grands avec les niveaux
-                    let pX = lastX + 40 + rand() * maxGap;
-                    if (pX + pWidth > 760) pX = 760 - pWidth;
+                    let jitter = (rand() - 0.5) * Math.min(30, step * 0.4);
+                    let pX = Math.max(190, Math.min(xEnd, xStart + i * step + jitter));
+                    // Montée régulière du sol (360) vers ~100 sur l'ensemble du niveau
+                    let targetY = 360 - (260 * (i + 1) / numPlats);
+                    let pY = targetY + (rand() - 0.5) * 36;
+                    pY = Math.max(90, Math.min(320, pY));
+                    if (lastY - pY > 75) pY = lastY - 75; // montée franchissable (saut max ~120)
+                    if (pY > lastY - 10) pY = Math.max(90, lastY - 10 - rand() * 20); // toujours monter un peu
 
                     let type = "normal";
                     if (l >= 8 && i % 2 === 1) {
@@ -587,7 +592,7 @@
                         timer: 0
                     };
                     lvlData.platforms.push(newPlat);
-                    lastX = pX; lastY = pY;
+                    lastY = pY;
 
                     if (l >= 4 && type === "normal" && pWidth > 85 && i > 0 && (l + i) % 4 === 0) {
                         lvlData.spikes.push({
@@ -599,9 +604,10 @@
                     }
                 }
 
-                let platList = [...lvlData.platforms];
+                // Cerises réparties sur tout le parcours, dernière plateforme incluse
+                let platList = lvlData.platforms;
                 for (let i = 0; i < 5; i++) {
-                    let p = platList[i % platList.length];
+                    let p = platList[Math.round(i * (platList.length - 1) / 4)];
                     let tx = p.x + p.width / 2;
                     let ty = p.y - 18;
                     let hasSpike = lvlData.spikes.some(s => Math.abs(s.x + 10 - tx) < 20);
@@ -611,7 +617,8 @@
                 }
 
                 if (l >= 2) {
-                    let enemyPlats = lvlData.platforms.filter(p => p.x > 200);
+                    // Ennemis seulement sur plateformes normales : pas d'ennemi flottant
+                    let enemyPlats = lvlData.platforms.filter(p => p.x > 200 && p.type === "normal" && !p.isGround);
                     for (let p of enemyPlats) {
                         if (lvlData.enemies.length >= Math.min(5, 1 + Math.floor(l / 10))) break;
                         let hasSpike = lvlData.spikes.some(s =>
