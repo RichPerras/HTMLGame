@@ -28,20 +28,23 @@
   .stat .valeur { font-size: 1.3rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .stat.alerte .valeur { color: #ff6b6b; }
   #plateau-wrap {
-    position: relative; width: min(100%, calc(100dvh - 330px), 560px);
+    position: relative; width: min(100%, calc(100dvh - 252px), 560px);
     min-width: min(100%, 280px); aspect-ratio: 1 / 1; margin: 4px auto 0;
   }
-  @media (max-height: 700px) { .instructions { display: none; } #plateau-wrap { width: min(100%, calc(100dvh - 270px), 560px); } }
   canvas#jeu {
     display: block; width: 100%; height: 100%;
     background: #161b29; border: 1px solid #2c3348; border-radius: 14px;
     touch-action: none; user-select: none; -webkit-user-select: none;
   }
-  #btn-son {
-    position: absolute; top: 8px; right: 8px; width: 44px; height: 44px;
+  #btn-son, #btn-info {
+    position: absolute; top: 8px; width: 44px; height: 44px;
     border-radius: 50%; border: 1px solid rgba(255,255,255,.25);
     background: rgba(16,19,28,.55); color: #fff; font-size: 1.15rem; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; line-height: 1;
   }
+  #btn-son { right: 8px; }
+  #btn-info { right: 60px; font-size: 1.35rem; }
+  #btn-info[aria-expanded="true"] { background: #ffd166; color: #10131c; border-color: #ffd166; }
   #gravite-chip {
     position: absolute; top: 8px; left: 8px; min-height: 44px;
     display: flex; align-items: center; gap: 6px; padding: 0 12px;
@@ -92,11 +95,30 @@
     100% { transform: scale(1); }
   }
   #btn-nouvelle { font-size: 1rem; font-weight: 700; flex: 2 1 0; }
-  .instructions {
-    width: 100%; max-width: 560px; color: #9aa6c2; font-size: .88rem;
-    line-height: 1.45; padding: 6px 4px 12px; text-align: center;
+  #panneau-instructions {
+    position: fixed; inset: 0; z-index: 20; display: flex;
+    align-items: flex-start; justify-content: center;
+    background: rgba(6,8,14,.72);
+    padding: calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 12px);
   }
-  .instructions strong { color: #eef1f8; }
+  #panneau-instructions[hidden] { display: none; }
+  .instructions-carte {
+    width: 100%; max-width: 520px; max-height: calc(100dvh - 24px); overflow-y: auto;
+    background: #1b2030; border: 1px solid #2c3348; border-radius: 16px;
+    padding: 16px 18px 18px; color: #c6cfe4; font-size: .95rem; line-height: 1.5;
+    -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+  }
+  .instructions-entete { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .instructions-entete h2 { font-size: 1.2rem; color: #eef1f8; }
+  #btn-fermer-instructions {
+    flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%;
+    border: 1px solid #2c3348; background: #10131c; color: #eef1f8;
+    font-size: 1.1rem; cursor: pointer;
+  }
+  .instructions-carte p { margin-top: 10px; }
+  .instructions-carte ul { margin: 8px 0 0 1.15em; }
+  .instructions-carte li { margin-top: 6px; }
+  .instructions-carte strong { color: #eef1f8; }
 </style>
 </head>
 <body>
@@ -112,6 +134,7 @@
 <div id="plateau-wrap">
   <canvas id="jeu" aria-label="Plateau de jeu. Balaye dans une direction pour changer la gravité."></canvas>
   <div id="gravite-chip"><span id="gravite-fleche">⬇</span><span>gravité</span></div>
+  <button id="btn-info" aria-label="Afficher les instructions" aria-expanded="false" aria-controls="panneau-instructions">ⓘ</button>
   <button id="btn-son" aria-label="Activer ou couper le son">🔊</button>
   <div id="message" role="status"></div>
   <div id="fin">
@@ -133,13 +156,26 @@
   <button class="action" id="btn-nouvelle">Nouvelle partie</button>
 </div>
 
-<p class="instructions">
-  <strong>Balaye</strong> sur le plateau (ou flèches du clavier) pour tourner la gravité :
-  tous les blocs glissent dans cette direction. Un groupe de <strong>4 blocs ou plus</strong>
-  de même couleur qui se touchent explose, et les cascades rapportent plus.
-  Les cascades et les gros groupes te redonnent des rotations. Prévois-les avant de tourner!
-  Tu as <strong>3 indices</strong> 💡 au départ, et tu en gagnes un à chaque <strong>1 000 points</strong>.
-</p>
+<div id="panneau-instructions" hidden>
+  <div class="instructions-carte" role="dialog" aria-modal="true" aria-labelledby="titre-instructions">
+    <div class="instructions-entete">
+      <h2 id="titre-instructions">ⓘ Comment jouer</h2>
+      <button id="btn-fermer-instructions" aria-label="Fermer les instructions">✕</button>
+    </div>
+    <p><strong>Balaye</strong> sur le plateau pour tourner la gravité : tous les blocs glissent
+    et se compactent dans cette direction. Tu ne déplaces pas les pièces une à une, tu tournes le monde.
+    Prévois les cascades avant de tourner!</p>
+    <ul>
+      <li>Un groupe de <strong>4 blocs ou plus</strong> de même couleur qui se touchent (haut, bas, gauche, droite) explose. De nouveaux blocs entrent ensuite, ce qui peut créer des <strong>cascades</strong> qui rapportent de plus en plus de points.</li>
+      <li>Chaque coup coûte <strong>1 rotation</strong>. Tu en regagnes une en cascade, et une par groupe de <strong>7 blocs ou plus</strong>. La partie se termine quand il ne reste plus de rotations.</li>
+      <li>Tu as <strong>3 indices</strong> 💡 au départ, et tu en gagnes un à chaque <strong>1 000 points</strong>. L’indice surligne la meilleure direction.</li>
+      <li>À <strong>6 000 points</strong>, une 6e couleur s’ajoute : ça se corse.</li>
+      <li>Si aucun coup ne peut faire exploser un groupe, le plateau se mélange automatiquement.</li>
+    </ul>
+    <p><strong>Contrôles :</strong> balayage tactile sur le plateau, boutons flèches sous le plateau,
+    flèches du clavier ou WASD, et manette (croix directionnelle ou manche gauche).</p>
+  </div>
+</div>
 
 <script>
 "use strict";
@@ -310,7 +346,7 @@ var prochainId = 1;
 var score = 0, rotations = ROTATIONS_DEPART, nbCouleurs = 5;
 var indices = INDICES_DEPART;
 var gravite = "bas";
-var enAnimation = false, partieFinie = false;
+var enAnimation = false, partieFinie = false, instructionsOuvertes = false;
 var record = parseInt(localStorage.getItem("gravite_record") || "0", 10) || 0;
 var sonActif = localStorage.getItem("gravite_son") !== "0";
 var dernierCoup = Date.now();
@@ -584,7 +620,7 @@ function terminerPartie() {
 }
 
 function jouerCoup(dir) {
-  if (enAnimation || partieFinie) return Promise.resolve();
+  if (enAnimation || partieFinie || instructionsOuvertes) return Promise.resolve();
   enAnimation = true;
   dernierCoup = Date.now();
   document.querySelectorAll("button.action[data-dir]").forEach(function (b) {
@@ -716,12 +752,34 @@ btnSon.addEventListener("click", function () {
 });
 majBoutonSon();
 
+/* Instructions cachees derriere le bouton info, coin haut droit du plateau */
+var btnInfo = document.getElementById("btn-info");
+var panneauInstructions = document.getElementById("panneau-instructions");
+var btnFermerInstructions = document.getElementById("btn-fermer-instructions");
+function basculerInstructions(ouvrir) {
+  instructionsOuvertes = ouvrir;
+  panneauInstructions.hidden = !ouvrir;
+  btnInfo.setAttribute("aria-expanded", ouvrir ? "true" : "false");
+  btnInfo.setAttribute("aria-label", ouvrir ? "Masquer les instructions" : "Afficher les instructions");
+  if (ouvrir) btnFermerInstructions.focus();
+  else btnInfo.focus();
+}
+btnInfo.addEventListener("click", function () { basculerInstructions(!instructionsOuvertes); });
+btnFermerInstructions.addEventListener("click", function () { basculerInstructions(false); });
+panneauInstructions.addEventListener("click", function (e) {
+  if (e.target === panneauInstructions) basculerInstructions(false);
+});
+
 var TOUCHES = {
   ArrowUp: "haut", ArrowDown: "bas", ArrowLeft: "gauche", ArrowRight: "droite",
   w: "haut", s: "bas", a: "gauche", d: "droite",
   W: "haut", S: "bas", A: "gauche", D: "droite"
 };
 document.addEventListener("keydown", function (e) {
+  if (instructionsOuvertes) {
+    if (e.key === "Escape") basculerInstructions(false);
+    return;
+  }
   var dir = TOUCHES[e.key];
   if (dir) { e.preventDefault(); jouerCoup(dir); }
 });
