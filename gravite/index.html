@@ -158,12 +158,6 @@
   button.action:active { background: #2a3350; }
   button.action.indice { outline: 3px solid #ffd166; outline-offset: 1px; }
   button.action:disabled { opacity: .45; }
-  /* Bouton de la derniere gravite quand la rejouer ne deplacerait rien :
-     grise, il indique la gravite actuelle et empeche un coup inutile. */
-  button.action[data-dir]:disabled {
-    opacity: .35; filter: grayscale(1); cursor: not-allowed;
-    background: #12161f; color: #6b7690; border-color: #232a3d;
-  }
   #btn-indice { font-size: 1.3rem; flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; }
   #indices-restants {
     font-size: .95rem; font-weight: 800; line-height: 1; min-width: 28px;
@@ -273,7 +267,6 @@
     <ul>
       <li>Un groupe de <strong>4 blocs ou plus</strong> de même couleur qui se touchent (haut, bas, gauche, droite) explose. De nouveaux blocs entrent ensuite, ce qui peut créer des <strong>cascades</strong> qui rapportent de plus en plus de points.</li>
       <li>Chaque coup coûte <strong>1 rotation</strong>. Tu en regagnes une en cascade, et une par groupe de <strong>7 blocs ou plus</strong>. La partie se termine quand il ne reste plus de rotations.</li>
-      <li>Le bouton flèche de la <strong>dernière gravité</strong> se grise quand la rejouer ne déplacerait aucun bloc : il te montre la gravité actuelle et t’évite un coup inutile. Balayer, flèche du clavier ou manette dans cette direction ne coûte alors <strong>aucune rotation</strong>. Après une explosion, de nouveaux blocs entrent du côté opposé : si rejouer la même direction redevient utile, le bouton se réactive tout seul.</li>
       <li><strong>Mode Normal</strong> 🎯 : tu as <strong>3 indices</strong> 💡 au départ, et tu en gagnes un à chaque <strong>1 000 points</strong>. L’indice surligne la meilleure direction.</li>
       <li><strong>Mode Facile</strong> 😊 : mêmes règles, mais les indices sont <strong>illimités</strong>, et le bouton indice se signale si tu hésites plus de 12 secondes.</li>
       <li>Chaque mode a son propre <strong>top 10</strong> 🏆, gardé dans ton navigateur. Si ton score y entre, on te demande ton nom en fin de partie. Changer de mode démarre une nouvelle partie.</li>
@@ -397,23 +390,6 @@ function simulerCoup(grille, dir) {
   return { grille: apres, groupes: groupes, total: total };
 }
 
-// Rejouer dir ne deplacerait aucun bloc : la grille est deja compactee
-// de ce cote. Attention apres une explosion : les nouveaux blocs entrent
-// du cote oppose et ne sont pas compactes, donc la meme direction peut
-// redevenir utile (elle les ferait glisser, parfois jusqu'a une cascade).
-function directionSansEffet(grille, dir) {
-  var apres = glisserGrille(grille, dir);
-  for (var i = 0; i < grille.length; i++) if (apres[i] !== grille[i]) return false;
-  return true;
-}
-
-// Le bouton de la derniere gravite est desactive seulement si la rejouer
-// serait sans effet. Au depart (derniereGravite null), rien n'est desactive.
-function boutonDirectionDesactive(grille, derniereGravite, dir) {
-  return !!derniereGravite && dir === derniereGravite &&
-    directionSansEffet(grille, dir);
-}
-
 function meilleurCoup(grille) {
   var meilleur = null;
   for (var dir in DIRS) {
@@ -534,7 +510,7 @@ var prochainId = 1;
 var score = 0, rotations = ROTATIONS_DEPART, nbCouleurs = 5;
 var mode = localStorage.getItem("gravite_mode") === "facile" ? "facile" : "normal";
 var indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
-var derniereGravite = null; // derniere direction jouee; null au depart
+var gravite = "bas";
 var enAnimation = false, partieFinie = false, instructionsOuvertes = false, classementOuvert = false;
 var scoreEnAttente = null; // score de fin de partie qui attend un nom pour le top 10
 
@@ -581,25 +557,6 @@ function majStats() {
     : indices > 0
       ? "Indice, " + indices + (indices === 1 ? " restant" : " restants")
       : "Aucun indice restant, gagne-en un à chaque 1000 points");
-  majBoutonsDirection();
-}
-
-// Desactive le bouton de la derniere gravite si la rejouer ne deplacerait
-// rien (voir boutonDirectionDesactive). Pendant une animation, on ne touche
-// pas aux boutons : l'etat final du coup decide, sans clignotement.
-function majBoutonsDirection() {
-  if (enAnimation) return;
-  var grille = grilleActuelle();
-  document.querySelectorAll("button.action[data-dir]").forEach(function (btn) {
-    var dir = btn.dataset.dir;
-    var desactive = partieFinie || boutonDirectionDesactive(grille, derniereGravite, dir);
-    btn.disabled = desactive;
-    btn.setAttribute("aria-disabled", desactive ? "true" : "false");
-    btn.setAttribute("aria-label", desactive && !partieFinie
-      ? "Gravité déjà vers " + (dir === "haut" ? "le haut" : dir === "bas" ? "le bas" : "la " + dir) +
-        ", rejouer ne déplacerait aucun bloc"
-      : "Gravité vers " + (dir === "haut" ? "le haut" : dir === "bas" ? "le bas" : "la " + dir));
-  });
 }
 
 function afficherTop10(element, m, rangSurligne) {
@@ -919,26 +876,14 @@ document.getElementById("form-nom").addEventListener("submit", function (e) {
 
 function jouerCoup(dir) {
   if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert) return Promise.resolve();
-  if (boutonDirectionDesactive(grilleActuelle(), derniereGravite, dir)) {
-    // Meme direction que la gravite actuelle et aucun bloc ne bougerait :
-    // on ignore le coup, sans consommer de rotation (balayage, clavier,
-    // manette et bouton passent tous par ici).
-    afficherMessage("Gravité déjà " + DIRS[dir].fleche + " : rien ne bougerait");
-    bip(180, 0.08, "sine", 0.03);
-    return Promise.resolve();
-  }
   enAnimation = true;
-  // Pendant l'animation, aucun bouton grise : l'etat final du coup decidera.
-  document.querySelectorAll("button.action[data-dir]").forEach(function (b) {
-    b.disabled = false; b.setAttribute("aria-disabled", "false");
-  });
   dernierCoup = Date.now();
   if (typeof armerGardeHistorique === "function") armerGardeHistorique();
   document.getElementById("btn-indice").classList.remove("suggere");
   document.querySelectorAll("button.action[data-dir]").forEach(function (b) {
     b.classList.remove("indice");
   });
-  derniereGravite = dir;
+  gravite = dir;
   rotations--;
   majStats();
   sonGlissement();
@@ -995,7 +940,7 @@ function nouvellePartie() {
   score = 0; rotations = ROTATIONS_DEPART; nbCouleurs = 5;
   indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
   record = records[mode];
-  derniereGravite = null; partieFinie = false; enAnimation = false; scoreEnAttente = null;
+  gravite = "bas"; partieFinie = false; enAnimation = false; scoreEnAttente = null;
   majDefilementPermis();
   particules = []; textesFlottants = [];
   document.getElementById("fin").classList.remove("visible");
@@ -1017,7 +962,7 @@ function nouvellePartie() {
   animer(550, function (p) {
     var e = adoucir(p);
     departs.forEach(function (dep) { dep.b.y = dep.y + (dep.b.gy - dep.y) * e; });
-  }).then(function () { enAnimation = false; dernierCoup = Date.now(); majStats(); });
+  }).then(function () { enAnimation = false; dernierCoup = Date.now(); });
 }
 
 /* --- Contrôles : balayage tactile d'abord --- */
