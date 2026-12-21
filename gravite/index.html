@@ -77,7 +77,20 @@
   button.action:active { background: #2a3350; }
   button.action.indice { outline: 3px solid #ffd166; outline-offset: 1px; }
   button.action:disabled { opacity: .45; }
-  #btn-indice { font-size: 1.3rem; flex: 1 1 0; }
+  #btn-indice { font-size: 1.3rem; flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  #indices-restants {
+    font-size: .95rem; font-weight: 800; line-height: 1; min-width: 28px;
+    padding: 5px 7px; border-radius: 999px; background: #ffd166; color: #10131c;
+    font-variant-numeric: tabular-nums;
+  }
+  #btn-indice:disabled { filter: grayscale(1); cursor: not-allowed; }
+  #btn-indice:disabled #indices-restants { background: #9aa6c2; }
+  #btn-indice.gagne { animation: indice-gagne .9s ease; }
+  @keyframes indice-gagne {
+    0% { transform: scale(1); }
+    35% { transform: scale(1.12); outline: 3px solid #ffd166; outline-offset: 2px; }
+    100% { transform: scale(1); }
+  }
   #btn-nouvelle { font-size: 1rem; font-weight: 700; flex: 2 1 0; }
   .instructions {
     width: 100%; max-width: 560px; color: #9aa6c2; font-size: .88rem;
@@ -116,7 +129,7 @@
     <button class="action" data-dir="bas" aria-label="Gravité vers le bas">⬇</button>
     <button class="action" data-dir="droite" aria-label="Gravité vers la droite">➡</button>
   </div>
-  <button class="action" id="btn-indice" aria-label="Indice">💡</button>
+  <button class="action" id="btn-indice" aria-label="Indice, 3 restants">💡<span id="indices-restants">3</span></button>
   <button class="action" id="btn-nouvelle">Nouvelle partie</button>
 </div>
 
@@ -125,6 +138,7 @@
   tous les blocs glissent dans cette direction. Un groupe de <strong>4 blocs ou plus</strong>
   de même couleur qui se touchent explose, et les cascades rapportent plus.
   Les cascades et les gros groupes te redonnent des rotations. Prévois-les avant de tourner!
+  Tu as <strong>3 indices</strong> 💡 au départ, et tu en gagnes un à chaque <strong>1 000 points</strong>.
 </p>
 
 <script>
@@ -133,6 +147,8 @@
 var TAILLE = 8;            // grille 8 x 8
 var NB_BLOCS = 48;         // 48 blocs, 16 cases vides : les vides permettent les réarrangements
 var GROUPE_MIN = 4;        // taille minimale d'un groupe qui explose
+var INDICES_DEPART = 3;    // indices disponibles au début d'une partie
+var POINTS_PAR_INDICE = 1000; // un indice gagné à chaque tranche de 1000 points franchie
 var DIRS = {
   haut:   { dx: 0, dy: -1, fleche: "⬆", angle: 180 },
   bas:    { dx: 0, dy: 1,  fleche: "⬇", angle: 0 },
@@ -216,6 +232,14 @@ function pointsEtape(groupes, cascade) {
   return pts * cascade;
 }
 
+// Indices gagnés quand le score passe de ancienScore à nouveauScore :
+// un par tranche de POINTS_PAR_INDICE franchie, jamais en double pour la même tranche.
+function indicesGagnes(ancienScore, nouveauScore) {
+  return Math.max(0,
+    Math.floor(nouveauScore / POINTS_PAR_INDICE) -
+    Math.floor(ancienScore / POINTS_PAR_INDICE));
+}
+
 // Rotations regagnées : seulement en cascade (+1) ou gros groupe de 7+ (+1 chacun).
 // (1 par groupe rendait la partie pratiquement sans fin en simulation.)
 function rotationsGagnees(groupes, cascade) {
@@ -284,6 +308,7 @@ var particules = [];
 var textesFlottants = [];
 var prochainId = 1;
 var score = 0, rotations = ROTATIONS_DEPART, nbCouleurs = 5;
+var indices = INDICES_DEPART;
 var gravite = "bas";
 var enAnimation = false, partieFinie = false;
 var record = parseInt(localStorage.getItem("gravite_record") || "0", 10) || 0;
@@ -301,6 +326,12 @@ function majStats() {
   document.getElementById("rotations").textContent = rotations;
   document.getElementById("record").textContent = Math.max(record, score);
   document.getElementById("stat-rotations").classList.toggle("alerte", rotations <= 3 && !partieFinie);
+  document.getElementById("indices-restants").textContent = indices;
+  var btnIndice = document.getElementById("btn-indice");
+  btnIndice.disabled = indices <= 0 || partieFinie;
+  btnIndice.setAttribute("aria-label", indices > 0
+    ? "Indice, " + indices + (indices === 1 ? " restant" : " restants")
+    : "Aucun indice restant, gagne-en un à chaque 1000 points");
   document.getElementById("gravite-fleche").style.transform = "rotate(" + DIRS[gravite].angle + "deg)";
 }
 
@@ -569,11 +600,29 @@ function jouerCoup(dir) {
     if (groupes.length === 0) return Promise.resolve();
     cascade++;
     var pts = pointsEtape(groupes, cascade);
+    var ancienScore = score;
     score += pts;
     rotations += rotationsGagnees(groupes, cascade);
+    var gainsIndices = indicesGagnes(ancienScore, score);
+    if (gainsIndices > 0) {
+      indices += gainsIndices;
+      var btnIndice = document.getElementById("btn-indice");
+      btnIndice.classList.remove("gagne");
+      void btnIndice.offsetWidth; // relance l'animation si deux gains se suivent
+      btnIndice.classList.add("gagne");
+      setTimeout(function () { btnIndice.classList.remove("gagne"); }, 950);
+    }
+    var sixiemeCouleur = false;
     if (nbCouleurs === 5 && score >= SEUIL_6E_COULEUR) {
       nbCouleurs = 6;
+      sixiemeCouleur = true;
+    }
+    if (sixiemeCouleur && gainsIndices > 0) {
+      afficherMessage("⭐ 6e couleur! 💡 +" + gainsIndices + (gainsIndices === 1 ? " indice!" : " indices!"));
+    } else if (sixiemeCouleur) {
       afficherMessage("⭐ 6e couleur débloquée!");
+    } else if (gainsIndices > 0) {
+      afficherMessage("💡 +" + gainsIndices + (gainsIndices === 1 ? " indice!" : " indices!"));
     }
     majStats();
     return exploser(groupes, cascade).then(function (nbExploses) {
@@ -595,7 +644,7 @@ function jouerCoup(dir) {
 }
 
 function nouvellePartie() {
-  score = 0; rotations = ROTATIONS_DEPART; nbCouleurs = 5;
+  score = 0; rotations = ROTATIONS_DEPART; nbCouleurs = 5; indices = INDICES_DEPART;
   gravite = "bas"; partieFinie = false; enAnimation = false;
   particules = []; textesFlottants = [];
   document.getElementById("fin").classList.remove("visible");
@@ -646,7 +695,9 @@ document.querySelectorAll("button.action[data-dir]").forEach(function (btn) {
 document.getElementById("btn-nouvelle").addEventListener("click", nouvellePartie);
 document.getElementById("btn-rejouer").addEventListener("click", nouvellePartie);
 document.getElementById("btn-indice").addEventListener("click", function () {
-  if (enAnimation || partieFinie) return;
+  if (enAnimation || partieFinie || indices <= 0) return;
+  indices--;
+  majStats();
   var meilleur = meilleurCoup(grilleActuelle());
   var btn = document.querySelector('button.action[data-dir="' + meilleur.dir + '"]');
   if (btn) {
@@ -695,14 +746,8 @@ setInterval(function () {
   }
 }, 80);
 
-/* Indice discret si le joueur réfléchit longtemps */
-setInterval(function () {
-  if (!enAnimation && !partieFinie && Date.now() - dernierCoup > 12000) {
-    document.getElementById("btn-indice").classList.add("indice");
-  } else {
-    document.getElementById("btn-indice").classList.remove("indice");
-  }
-}, 1000);
+/* Pas de suggestion automatique : les indices sont limités, donc uniquement
+   manuels (bouton 💡), pour ne pas contourner la limite. */
 
 redimensionner();
 nouvellePartie();
