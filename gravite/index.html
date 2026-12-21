@@ -16,7 +16,16 @@
     touch-action: manipulation;
   }
   header { width: 100%; max-width: 560px; padding: 8px 4px 6px; }
-  h1 { font-size: 1.25rem; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
+  .titre-rangee { display: flex; align-items: center; gap: 8px; }
+  h1 { flex: 1 1 auto; min-width: 0; font-size: 1.25rem; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #btn-info {
+    flex: 0 0 auto; margin-left: auto; width: 44px; height: 44px;
+    border-radius: 50%; border: 1px solid #2c3348;
+    background: #1b2030; color: #fff; font-size: 1.35rem; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; line-height: 1;
+    touch-action: manipulation;
+  }
+  #btn-info[aria-expanded="true"] { background: #ffd166; color: #10131c; border-color: #ffd166; }
   h1 .tourne { display: inline-block; animation: tourne 6s linear infinite; }
   @keyframes tourne { to { transform: rotate(360deg); } }
   .stats { display: flex; gap: 8px; margin-top: 8px; }
@@ -41,7 +50,7 @@
     font-size: 1.3rem; cursor: pointer; touch-action: manipulation;
   }
   #plateau-wrap {
-    position: relative; width: min(100%, calc(100dvh - 312px), 560px);
+    position: relative; width: min(100%, calc(100dvh - 332px), 560px);
     min-width: min(100%, 280px); aspect-ratio: 1 / 1; margin: 4px auto 0;
   }
   canvas#jeu {
@@ -49,15 +58,12 @@
     background: #161b29; border: 1px solid #2c3348; border-radius: 14px;
     touch-action: none; user-select: none; -webkit-user-select: none;
   }
-  #btn-son, #btn-info {
-    position: absolute; top: 8px; width: 44px; height: 44px;
+  #btn-son {
+    position: absolute; top: 8px; right: 8px; width: 44px; height: 44px;
     border-radius: 50%; border: 1px solid rgba(255,255,255,.25);
     background: rgba(16,19,28,.55); color: #fff; font-size: 1.15rem; cursor: pointer;
     display: flex; align-items: center; justify-content: center; line-height: 1;
   }
-  #btn-son { right: 8px; }
-  #btn-info { right: 60px; font-size: 1.35rem; }
-  #btn-info[aria-expanded="true"] { background: #ffd166; color: #10131c; border-color: #ffd166; }
   #gravite-chip {
     position: absolute; top: 8px; left: 8px; min-height: 44px;
     display: flex; align-items: center; gap: 6px; padding: 0 12px;
@@ -165,7 +171,10 @@
 </head>
 <body>
 <header>
-  <h1><span class="tourne">🌀</span> Gravité rotative</h1>
+  <div class="titre-rangee">
+    <h1><span class="tourne">🌀</span> Gravité rotative</h1>
+    <button id="btn-info" aria-label="Afficher les instructions" aria-expanded="false" aria-controls="panneau-instructions">ⓘ</button>
+  </div>
   <div class="stats">
     <div class="stat"><div class="libelle">Score</div><div class="valeur" id="score">0</div></div>
     <div class="stat" id="stat-rotations"><div class="libelle">Rotations</div><div class="valeur" id="rotations">20</div></div>
@@ -183,7 +192,6 @@
 <div id="plateau-wrap">
   <canvas id="jeu" aria-label="Plateau de jeu. Balaye dans une direction pour changer la gravité."></canvas>
   <div id="gravite-chip"><span id="gravite-fleche">⬇</span><span>gravité</span></div>
-  <button id="btn-info" aria-label="Afficher les instructions" aria-expanded="false" aria-controls="panneau-instructions">ⓘ</button>
   <button id="btn-son" aria-label="Activer ou couper le son">🔊</button>
   <div id="message" role="status"></div>
   <div id="fin">
@@ -964,7 +972,7 @@ btnSon.addEventListener("click", function () {
 });
 majBoutonSon();
 
-/* Instructions cachees derriere le bouton info, coin haut droit du plateau */
+/* Instructions cachees derriere le bouton info, en haut a droite du titre */
 var btnInfo = document.getElementById("btn-info");
 var panneauInstructions = document.getElementById("panneau-instructions");
 var btnFermerInstructions = document.getElementById("btn-fermer-instructions");
