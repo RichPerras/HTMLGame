@@ -550,6 +550,26 @@ var indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
 var gravite = "bas";
 var enAnimation = false, partieFinie = false, instructionsOuvertes = false, classementOuvert = false;
 var apercu = null; // {dir, grille, groupes, cellulesGroupe, total, pret, source} ou null
+// Jeton de génération : chaque nouvelle partie l'incrémente. Les chaînes
+// d'animation asynchrones (coup, cascade, intro) capturent la génération au
+// départ et s'arrêtent sans rien muter si elle a changé entre-temps. Sans ça,
+// taper Nouvelle partie ou changer de mode pendant une cascade laissait la
+// vieille chaîne continuer sur la nouvelle partie (blocs en trop, score et
+// rotations pollués, mélange qui pouvait planter et bloquer le jeu).
+var generationPartie = 0;
+function generationValide(gen) { return gen === undefined || gen === generationPartie; }
+// Aperçus maintenus par source, déclarés ici pour pouvoir les invalider dès
+// qu'un coup part par un autre contrôle ou qu'une nouvelle partie commence :
+// sinon relâcher le premier contrôle jouait un coup supplémentaire.
+var toucheDepart = null;    // geste tactile en cours sur le plateau
+var toucheClavier = null;   // {cle, dir} pendant un aperçu clavier
+var manetteApercuDir = null; // direction maintenue à la manette
+function invaliderApercusMaintenus() {
+  toucheDepart = null;
+  toucheClavier = null;
+  manetteApercuDir = null;
+  apercu = null;
+}
 var scoreEnAttente = null; // score de fin de partie qui attend un nom pour le top 10
 
 function lireTop10(m) {
@@ -796,11 +816,17 @@ function boucleRendu(maintenant) {
   requestAnimationFrame(boucleRendu);
 }
 
-/* --- Animation par interpolation temporelle (ms), pas par image --- */
-function animer(duree, etape) {
+/* --- Animation par interpolation temporelle (ms), pas par image ---
+   Si gen est fourni et qu'une nouvelle partie a commencé entre-temps,
+   l'animation se résout tout de suite sans appeler etape : la vieille
+   chaîne ne touche plus à rien, et ses étapes suivantes voient le jeton
+   périmé et s'arrêtent. */
+function animer(duree, etape, gen) {
   return new Promise(function (resolve) {
+    if (!generationValide(gen)) { resolve(); return; }
     var debut = performance.now();
     function pas(maintenant) {
+      if (!generationValide(gen)) { resolve(); return; }
       var p = Math.min(1, (maintenant - debut) / duree);
       etape(p);
       if (p < 1) requestAnimationFrame(pas); else resolve();
@@ -811,7 +837,8 @@ function animer(duree, etape) {
 function adoucir(p) { return 1 - Math.pow(1 - p, 3); }
 
 // Assigne les positions cibles après glissement vers dir, puis anime.
-function glisserBlocs(dir) {
+function glisserBlocs(dir, gen) {
+  if (!generationValide(gen)) return Promise.resolve();
   var d = DIRS[dir];
   for (var ligne = 0; ligne < TAILLE; ligne++) {
     var dansLigne = blocs.filter(function (b) {
@@ -829,10 +856,11 @@ function glisserBlocs(dir) {
       dep.b.x = dep.x + (dep.b.gx - dep.x) * e;
       dep.b.y = dep.y + (dep.b.gy - dep.y) * e;
     });
-  });
+  }, gen);
 }
 
-function exploser(groupes, cascade) {
+function exploser(groupes, cascade, gen) {
+  if (!generationValide(gen)) return Promise.resolve(0);
   var cellules = [];
   groupes.forEach(function (g) { cellules = cellules.concat(g.cellules); });
   var aExploser = blocs.filter(function (b) {
@@ -842,7 +870,8 @@ function exploser(groupes, cascade) {
   return animer(300, function (p) {
     var f = Math.sin(p * Math.PI);
     aExploser.forEach(function (b) { b.flash = f; b.echelle = 1 + f * 0.12; });
-  }).then(function () {
+  }, gen).then(function () {
+    if (!generationValide(gen)) return 0; // partie remplacée pendant le flash
     sonExplosion(cascade, cellules.length);
     aExploser.forEach(function (b) {
       for (var i = 0; i < 7; i++) {
@@ -865,7 +894,8 @@ function exploser(groupes, cascade) {
   });
 }
 
-function faireEntrer(nombre, dir) {
+function faireEntrer(nombre, dir, gen) {
+  if (!generationValide(gen)) return Promise.resolve();
   var d = DIRS[dir];
   var cases = casesEntree(grilleActuelle(), dir, nombre);
   var nouveaux = cases.map(function (c, i) {
@@ -884,10 +914,11 @@ function faireEntrer(nombre, dir) {
       dep.b.x = dep.x + (dep.b.gx - dep.x) * e;
       dep.b.y = dep.y + (dep.b.gy - dep.y) * e;
     });
-  });
+  }, gen);
 }
 
-function melanger() {
+function melanger(gen) {
+  if (!generationValide(gen)) return Promise.resolve();
   afficherMessage("🔀 Aucun coup possible : mélange!");
   bip(330, 0.18, "triangle", 0.05, 660);
   var grille = nouvelleGrille(nbCouleurs);
@@ -907,7 +938,9 @@ function melanger() {
       dep.b.y = dep.y + (dep.b.gy - dep.y) * e;
       dep.b.echelle = 1 - Math.sin(p * Math.PI) * 0.25;
     });
-  }).then(function () { blocs.forEach(function (b) { b.echelle = 1; }); });
+  }, gen).then(function () {
+    if (generationValide(gen)) blocs.forEach(function (b) { b.echelle = 1; });
+  });
 }
 
 function terminerPartie() {
@@ -932,7 +965,10 @@ function terminerPartie() {
     champ.value = localStorage.getItem("gravite_nom") || "";
     formNom.classList.add("visible");
     afficherTop10(document.getElementById("top10-fin"), mode, 0);
-    setTimeout(function () { champ.focus(); champ.select(); }, 350);
+    var genFin = generationPartie;
+    setTimeout(function () {
+      if (generationValide(genFin)) { champ.focus(); champ.select(); }
+    }, 350);
   } else {
     scoreEnAttente = null;
     formNom.classList.remove("visible");
@@ -973,7 +1009,10 @@ function effacerApercu(source) {
 
 function jouerCoup(dir) {
   if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert) return Promise.resolve();
-  apercu = null;
+  // Coup accepté : tout aperçu maintenu par un autre contrôle est invalidé,
+  // pour que son relâchement ne joue pas un coup supplémentaire.
+  invaliderApercusMaintenus();
+  var gen = generationPartie;
   enAnimation = true;
   dernierCoup = Date.now();
   if (typeof armerGardeHistorique === "function") armerGardeHistorique();
@@ -987,6 +1026,7 @@ function jouerCoup(dir) {
   sonGlissement();
   var cascade = 0;
   function etapeExplosion() {
+    if (!generationValide(gen)) return Promise.resolve(); // partie remplacée
     var groupes = trouverGroupes(grilleActuelle());
     if (groupes.length === 0) return Promise.resolve();
     cascade++;
@@ -1016,18 +1056,22 @@ function jouerCoup(dir) {
       afficherMessage("💡 +" + gainsIndices + (gainsIndices === 1 ? " indice!" : " indices!"));
     }
     majStats();
-    return exploser(groupes, cascade).then(function (nbExploses) {
-      return glisserBlocs(dir).then(function () {
-        return faireEntrer(nbExploses, dir);
+    return exploser(groupes, cascade, gen).then(function (nbExploses) {
+      if (!generationValide(gen)) return;
+      return glisserBlocs(dir, gen).then(function () {
+        if (!generationValide(gen)) return;
+        return faireEntrer(nbExploses, dir, gen);
       });
     }).then(etapeExplosion);
   }
-  return glisserBlocs(dir)
+  return glisserBlocs(dir, gen)
     .then(etapeExplosion)
     .then(function () {
-      if (meilleurCoup(grilleActuelle()).total === 0) return melanger();
+      if (!generationValide(gen)) return;
+      if (meilleurCoup(grilleActuelle()).total === 0) return melanger(gen);
     })
     .then(function () {
+      if (!generationValide(gen)) return; // ne pas débloquer la nouvelle partie
       enAnimation = false;
       majStats();
       if (rotations <= 0) terminerPartie();
@@ -1035,11 +1079,16 @@ function jouerCoup(dir) {
 }
 
 function nouvellePartie() {
+  // Nouvelle génération : toute chaîne de l'ancienne partie devient périmée
+  // et s'arrête sans muter, même si elle était en pleine cascade. Le tap
+  // n'est jamais bloqué, la nouvelle partie démarre tout de suite.
+  generationPartie++;
+  var gen = generationPartie;
+  invaliderApercusMaintenus();
   score = 0; rotations = ROTATIONS_DEPART; nbCouleurs = 5;
   indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
   record = records[mode];
   gravite = "bas"; partieFinie = false; enAnimation = false; scoreEnAttente = null;
-  apercu = null;
   majDefilementPermis();
   particules = []; textesFlottants = [];
   document.getElementById("fin").classList.remove("visible");
@@ -1061,7 +1110,10 @@ function nouvellePartie() {
   animer(550, function (p) {
     var e = adoucir(p);
     departs.forEach(function (dep) { dep.b.y = dep.y + (dep.b.gy - dep.y) * e; });
-  }).then(function () { enAnimation = false; dernierCoup = Date.now(); });
+  }, gen).then(function () {
+    if (!generationValide(gen)) return; // une partie plus récente a pris le relais
+    enAnimation = false; dernierCoup = Date.now();
+  });
 }
 
 /* --- Contrôles : balayage tactile d'abord, avec aperçu du coup ---
@@ -1069,8 +1121,8 @@ function nouvellePartie() {
    la direction dominante (groupe de 4+ entouré en jaune); relâcher à 48 px
    ou plus joue, revenir près du départ ou relâcher avant annule sans
    consommer de rotation. Balayage rapide (56 px en 170 ms ou moins) : coup
-   immédiat pendant le geste, comme avant, sans attendre le relâchement. */
-var toucheDepart = null;
+   immédiat pendant le geste, comme avant, sans attendre le relâchement.
+   toucheDepart est déclaré avec l'état du jeu, plus haut. */
 canvas.addEventListener("pointerdown", function (e) {
   if (e.isPrimary === false) return;
   toucheDepart = { x: e.clientX, y: e.clientY, debut: performance.now(),
@@ -1222,8 +1274,8 @@ var TOUCHES = {
   W: "haut", S: "bas", A: "gauche", D: "droite"
 };
 /* Clavier : maintenir une flèche/WASD montre l'aperçu, relâcher joue.
-   Échap pendant l'aperçu annule sans jouer. */
-var toucheClavier = null; // {cle, dir} pendant un aperçu clavier
+   Échap pendant l'aperçu annule sans jouer.
+   toucheClavier est déclaré avec l'état du jeu, plus haut. */
 document.addEventListener("keydown", function (e) {
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
   if (instructionsOuvertes || classementOuvert) {
@@ -1254,7 +1306,7 @@ document.addEventListener("keyup", function (e) {
 /* Manette : croix directionnelle et manche gauche. Maintenir une direction
    montre l'aperçu, la relâcher joue le coup. */
 var manettePrecedente = {};
-var manetteApercuDir = null;
+// manetteApercuDir est déclaré avec l'état du jeu, plus haut.
 setInterval(function () {
   var manettes = navigator.getGamepads ? navigator.getGamepads() : [];
   for (var i = 0; i < manettes.length; i++) {
