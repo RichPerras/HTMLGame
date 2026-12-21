@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <title>Gravité rotative</title>
+<meta name="theme-color" content="#10131c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body {
@@ -38,6 +44,25 @@
     touch-action: manipulation;
   }
   #btn-info[aria-expanded="true"] { background: #ffd166; color: #10131c; border-color: #ffd166; }
+  #btn-plein-ecran {
+    flex: 0 0 auto; margin-left: auto; width: 44px; height: 44px;
+    border-radius: 50%; border: 1px solid #2c3348;
+    background: #1b2030; color: #fff; font-size: 1.25rem; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; line-height: 1;
+    touch-action: manipulation;
+  }
+  #btn-plein-ecran[aria-pressed="true"] { background: #ffd166; color: #10131c; border-color: #ffd166; }
+  #btn-plein-ecran + #btn-info { margin-left: 0; }
+  /* Conteneur du jeu : c'est lui qui passe en plein ecran. En plein ecran,
+     le geste retour de bord d'Android/Chrome est fortement reduit, ce qui
+     protege les balayages de jeu vers la droite. */
+  #jeu-conteneur {
+    display: flex; flex-direction: column; align-items: center; width: 100%;
+  }
+  #jeu-conteneur:fullscreen {
+    background: #10131c; overflow-y: auto;
+    padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom);
+  }
   h1 .tourne { display: inline-block; animation: tourne 6s linear infinite; }
   @keyframes tourne { to { transform: rotate(360deg); } }
   .stats { display: flex; gap: 8px; margin-top: 8px; }
@@ -182,9 +207,11 @@
 </style>
 </head>
 <body>
+<div id="jeu-conteneur">
 <header>
   <div class="titre-rangee">
     <h1><span class="tourne">🌀</span> Gravité rotative</h1>
+    <button id="btn-plein-ecran" aria-label="Passer en plein écran (recommandé sur mobile)" aria-pressed="false" title="Plein écran">⛶</button>
     <button id="btn-info" aria-label="Afficher les instructions" aria-expanded="false" aria-controls="panneau-instructions">ⓘ</button>
   </div>
   <div class="stats">
@@ -231,6 +258,8 @@
   <button class="action" id="btn-nouvelle">Nouvelle partie</button>
 </div>
 
+</div><!-- /#jeu-conteneur -->
+
 <div id="panneau-instructions" hidden>
   <div class="instructions-carte" role="dialog" aria-modal="true" aria-labelledby="titre-instructions">
     <div class="instructions-entete">
@@ -249,6 +278,8 @@
       <li>À <strong>6 000 points</strong>, une 6e couleur s’ajoute : ça se corse.</li>
       <li>Si aucun coup ne peut faire exploser un groupe, le plateau se mélange automatiquement.</li>
       <li>En pleine partie, le <strong>geste retour</strong> du téléphone (balayage depuis le bord) est bloqué une première fois pour éviter de quitter par accident; refais-le dans les 2,5 secondes pour quitter pour vrai.</li>
+      <li>Sur mobile, touche <strong>⛶ plein écran</strong> en haut : le geste retour de bord y est fortement réduit, tes balayages vers la droite restent dans le jeu. Balaye depuis le plateau, pas du bord extrême de l’écran.</li>
+      <li>Après la mise en ligne à l’adresse stable, tu pourras aussi <strong>installer le jeu</strong> sur ton écran d’accueil (menu du navigateur, « Installer l’application ») : en app installée, il n’y a plus la navigation par balayage de Chrome.</li>
     </ul>
     <p><strong>Contrôles :</strong> balayage tactile sur le plateau, boutons flèches sous le plateau,
     flèches du clavier ou WASD, et manette (croix directionnelle ou manche gauche).</p>
@@ -450,6 +481,14 @@ function decisionRetour(etat, maintenant, dernierBloque) {
   if (!etat.partieEnCours) return "quitter";
   if (dernierBloque && maintenant - dernierBloque < DELAI_DOUBLE_RETOUR) return "quitter";
   return "bloquer";
+}
+
+// Un balayage qui commence dans les 24 premiers pixels du bord gauche ou
+// droit est dans la zone du geste retour Android/Chrome : on l'ignore
+// proprement (pas de coup joue) et on eduque le geste. Fonction pure.
+var MARGE_BORD_PX = 24;
+function estBalayageDeBord(x, largeurEcran) {
+  return x < MARGE_BORD_PX || x > largeurEcran - MARGE_BORD_PX;
 }
 
 /* ===== LOGIQUE FIN ===== */
@@ -845,6 +884,7 @@ function jouerCoup(dir) {
   if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert) return Promise.resolve();
   enAnimation = true;
   dernierCoup = Date.now();
+  if (typeof armerGardeHistorique === "function") armerGardeHistorique();
   document.getElementById("btn-indice").classList.remove("suggere");
   document.querySelectorAll("button.action[data-dir]").forEach(function (b) {
     b.classList.remove("indice");
@@ -934,7 +974,8 @@ function nouvellePartie() {
 /* --- Contrôles : balayage tactile d'abord --- */
 var toucheDepart = null, balayageFait = false;
 canvas.addEventListener("pointerdown", function (e) {
-  toucheDepart = { x: e.clientX, y: e.clientY };
+  toucheDepart = { x: e.clientX, y: e.clientY,
+    bord: estBalayageDeBord(e.clientX, window.innerWidth) };
   balayageFait = false;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
 });
@@ -944,6 +985,12 @@ canvas.addEventListener("pointermove", function (e) {
   var SEUIL = 24; // px : assez pour éviter les faux départs, assez court pour être vif
   if (Math.max(Math.abs(dx), Math.abs(dy)) < SEUIL) return;
   balayageFait = true;
+  if (toucheDepart.bord) {
+    // Parti du bord extreme : zone du geste retour du telephone. On ne joue
+    // pas le coup et on le dit, au lieu de perdre un coup ou de quitter.
+    afficherMessage("👆 Balaye depuis le plateau, pas du bord");
+    return;
+  }
   var dir = Math.abs(dx) > Math.abs(dy)
     ? (dx > 0 ? "droite" : "gauche")
     : (dy > 0 ? "bas" : "haut");
@@ -1157,6 +1204,65 @@ window.addEventListener("popstate", function () {
   afficherMessage("↩️ Encore un retour pour quitter");
 });
 armerGardeHistorique();
+// Re-armer apres un retour navigateur restaure depuis le cache (bfcache) :
+// l'entree de garde peut avoir ete consommee pendant l'absence.
+window.addEventListener("pageshow", function () { armerGardeHistorique(); });
+
+/* --- Plein ecran : la protection la plus efficace contre le geste retour
+   de bord. En plein ecran, Android/Chrome exige en general un geste
+   supplementaire pour sortir, donc les balayages de jeu restent au jeu. --- */
+var btnPleinEcran = document.getElementById("btn-plein-ecran");
+var conteneurJeu = document.getElementById("jeu-conteneur");
+function majBoutonPleinEcran() {
+  var actif = !!document.fullscreenElement;
+  btnPleinEcran.setAttribute("aria-pressed", actif ? "true" : "false");
+  btnPleinEcran.setAttribute("aria-label",
+    actif ? "Quitter le plein écran" : "Passer en plein écran (recommandé sur mobile)");
+  btnPleinEcran.textContent = actif ? "🗗" : "⛶";
+}
+btnPleinEcran.addEventListener("click", function () {
+  try {
+    if (document.fullscreenElement) {
+      var sortie = document.exitFullscreen();
+      if (sortie && sortie.catch) sortie.catch(function () {});
+    } else if (conteneurJeu.requestFullscreen) {
+      var entree = conteneurJeu.requestFullscreen({ navigationUI: "hide" });
+      if (entree && entree.catch) {
+        entree.catch(function () {
+          // Certains navigateurs refusent l'option : on reessaie sans.
+          try {
+            var simple = conteneurJeu.requestFullscreen();
+            if (simple && simple.catch) simple.catch(function () {
+              afficherMessage("Plein écran refusé par le navigateur");
+            });
+          } catch (err) { afficherMessage("Plein écran non disponible"); }
+        });
+      }
+    } else {
+      afficherMessage("Plein écran non disponible sur ce navigateur");
+    }
+  } catch (err) {
+    afficherMessage("Plein écran non disponible");
+  }
+});
+document.addEventListener("fullscreenchange", function () {
+  majBoutonPleinEcran();
+  // Le plateau change de taille : recalculer le canvas apres la transition.
+  requestAnimationFrame(redimensionner);
+  setTimeout(redimensionner, 120);
+  armerGardeHistorique();
+});
+majBoutonPleinEcran();
+
+/* --- PWA : service worker minimal pour l'installation. Il ne s'enregistre
+   que sur une vraie origine http(s) (adresse stable apres fusion); sur le
+   lien de test raw.githack ou en file://, l'installation n'est pas offerte
+   et l'echec est silencieux, le jeu fonctionne quand meme. --- */
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  });
+}
 
 redimensionner();
 nouvellePartie();
