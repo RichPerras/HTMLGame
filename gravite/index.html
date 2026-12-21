@@ -52,7 +52,14 @@
     touch-action: manipulation;
   }
   #btn-plein-ecran[aria-pressed="true"] { background: #ffd166; color: #10131c; border-color: #ffd166; }
-  #btn-plein-ecran + #btn-info { margin-left: 0; }
+  /* Ordre en haut a droite du titre : plein ecran, son, info (completement a droite) */
+  #btn-son {
+    flex: 0 0 auto; width: 44px; height: 44px;
+    border-radius: 50%; border: 1px solid #2c3348;
+    background: #1b2030; color: #fff; font-size: 1.15rem; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; line-height: 1;
+    touch-action: manipulation;
+  }
   /* Conteneur du jeu : c'est lui qui passe en plein ecran. En plein ecran,
      le geste retour de bord d'Android/Chrome est fortement reduit, ce qui
      protege les balayages de jeu vers la droite. */
@@ -64,6 +71,8 @@
     padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom);
   }
   h1 .tourne { display: inline-block; animation: tourne 6s linear infinite; }
+  /* Petit ecran : titre un peu plus petit pour laisser la place aux 3 boutons de 44px */
+  @media (max-width: 430px) { h1 { font-size: 1.02rem; gap: 5px; } .titre-rangee { gap: 6px; } }
   @keyframes tourne { to { transform: rotate(360deg); } }
   .stats { display: flex; gap: 8px; margin-top: 8px; }
   .stat {
@@ -87,7 +96,7 @@
     font-size: 1.3rem; cursor: pointer; touch-action: manipulation;
   }
   #plateau-wrap {
-    position: relative; width: min(100%, calc(100dvh - 332px), 560px);
+    position: relative; width: min(100%, calc(100dvh - 368px), 560px);
     min-width: min(100%, 280px); aspect-ratio: 1 / 1; margin: 4px auto 0;
   }
   canvas#jeu {
@@ -95,19 +104,15 @@
     background: #161b29; border: 1px solid #2c3348; border-radius: 14px;
     touch-action: none; user-select: none; -webkit-user-select: none;
   }
-  #btn-son {
-    position: absolute; top: 8px; right: 8px; width: 44px; height: 44px;
-    border-radius: 50%; border: 1px solid rgba(255,255,255,.25);
-    background: rgba(16,19,28,.55); color: #fff; font-size: 1.15rem; cursor: pointer;
-    display: flex; align-items: center; justify-content: center; line-height: 1;
-  }
+  /* Indicateur discret sous la grille, hors du plateau : rappelle le cote
+     vers lequel les blocs se sont compactes au dernier coup. */
   #gravite-chip {
-    position: absolute; top: 8px; left: 8px; min-height: 44px;
-    display: flex; align-items: center; gap: 6px; padding: 0 12px;
-    border-radius: 999px; border: 1px solid rgba(255,255,255,.18);
-    background: rgba(16,19,28,.55); font-size: .85rem; pointer-events: none;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 30px; margin-top: 6px; padding: 2px 12px;
+    border-radius: 999px; border: 1px solid #2c3348;
+    background: #1b2030; color: #9aa6c2; font-size: .82rem; pointer-events: none;
   }
-  #gravite-fleche { font-size: 1.2rem; line-height: 1; transition: transform .25s ease; display: inline-block; }
+  #gravite-fleche { font-size: 1.05rem; line-height: 1; color: #ffd166; transition: transform .25s ease; display: inline-block; }
   #message {
     position: absolute; left: 50%; top: 14%; transform: translateX(-50%);
     background: rgba(16,19,28,.85); border: 1px solid #ffd166; color: #ffd166;
@@ -212,6 +217,7 @@
   <div class="titre-rangee">
     <h1><span class="tourne">🌀</span> Gravité rotative</h1>
     <button id="btn-plein-ecran" aria-label="Passer en plein écran (recommandé sur mobile)" aria-pressed="false" title="Plein écran">⛶</button>
+    <button id="btn-son" aria-label="Activer ou couper le son" title="Son">🔊</button>
     <button id="btn-info" aria-label="Afficher les instructions" aria-expanded="false" aria-controls="panneau-instructions">ⓘ</button>
   </div>
   <div class="stats">
@@ -230,8 +236,6 @@
 
 <div id="plateau-wrap">
   <canvas id="jeu" aria-label="Plateau de jeu. Balaye dans une direction pour changer la gravité."></canvas>
-  <div id="gravite-chip"><span id="gravite-fleche">⬇</span><span>gravité</span></div>
-  <button id="btn-son" aria-label="Activer ou couper le son">🔊</button>
   <div id="message" role="status"></div>
   <div id="fin">
     <h2>Partie terminée</h2>
@@ -246,6 +250,8 @@
     <button class="action" id="btn-rejouer" style="flex:0 0 auto;padding:0 22px;font-size:1.05rem;font-weight:700;">🔄 Rejouer</button>
   </div>
 </div>
+
+<div id="gravite-chip" aria-label="Direction actuelle de la gravité"><span>Gravité actuelle :</span><span id="gravite-fleche">⬇</span></div>
 
 <div class="controles">
   <div class="fleches">
