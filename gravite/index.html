@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html lang="fr-CA">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Gravité rotative</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; }
+  body {
+    background: #10131c; color: #eef1f8;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100dvh; overflow-x: hidden;
+    padding: env(safe-area-inset-top) 8px env(safe-area-inset-bottom);
+    touch-action: manipulation;
+  }
+  header { width: 100%; max-width: 560px; padding: 8px 4px 6px; }
+  h1 { font-size: 1.25rem; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; }
+  h1 .tourne { display: inline-block; animation: tourne 6s linear infinite; }
+  @keyframes tourne { to { transform: rotate(360deg); } }
+  .stats { display: flex; gap: 8px; margin-top: 8px; }
+  .stat {
+    flex: 1 1 0; min-width: 0; background: #1b2030; border: 1px solid #2c3348;
+    border-radius: 10px; padding: 6px 8px; text-align: center;
+  }
+  .stat .libelle { font-size: .68rem; text-transform: uppercase; letter-spacing: .08em; color: #9aa6c2; }
+  .stat .valeur { font-size: 1.3rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .stat.alerte .valeur { color: #ff6b6b; }
+  #plateau-wrap {
+    position: relative; width: min(100%, calc(100dvh - 330px), 560px);
+    min-width: min(100%, 280px); aspect-ratio: 1 / 1; margin: 4px auto 0;
+  }
+  @media (max-height: 700px) { .instructions { display: none; } #plateau-wrap { width: min(100%, calc(100dvh - 270px), 560px); } }
+  canvas#jeu {
+    display: block; width: 100%; height: 100%;
+    background: #161b29; border: 1px solid #2c3348; border-radius: 14px;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  #btn-son {
+    position: absolute; top: 8px; right: 8px; width: 44px; height: 44px;
+    border-radius: 50%; border: 1px solid rgba(255,255,255,.25);
+    background: rgba(16,19,28,.55); color: #fff; font-size: 1.15rem; cursor: pointer;
+  }
+  #gravite-chip {
+    position: absolute; top: 8px; left: 8px; min-height: 44px;
+    display: flex; align-items: center; gap: 6px; padding: 0 12px;
+    border-radius: 999px; border: 1px solid rgba(255,255,255,.18);
+    background: rgba(16,19,28,.55); font-size: .85rem; pointer-events: none;
+  }
+  #gravite-fleche { font-size: 1.2rem; line-height: 1; transition: transform .25s ease; display: inline-block; }
+  #message {
+    position: absolute; left: 50%; top: 14%; transform: translateX(-50%);
+    background: rgba(16,19,28,.85); border: 1px solid #ffd166; color: #ffd166;
+    padding: 8px 16px; border-radius: 999px; font-weight: 700; font-size: 1.05rem;
+    opacity: 0; pointer-events: none; transition: opacity .2s ease; max-width: 92%; text-align: center;
+  }
+  #message.visible { opacity: 1; }
+  #fin {
+    position: absolute; inset: 0; display: none; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px; text-align: center;
+    background: rgba(10,12,20,.78); border-radius: 14px; padding: 20px;
+  }
+  #fin.visible { display: flex; }
+  #fin h2 { font-size: 1.8rem; }
+  #fin .score-final { font-size: 1.15rem; color: #ffd166; font-weight: 700; }
+  .controles {
+    width: 100%; max-width: 560px; display: flex; flex-wrap: wrap; align-items: stretch;
+    gap: 8px; padding: 10px 0 4px;
+  }
+  .fleches { display: flex; gap: 8px; flex: 1 1 100%; }
+  button.action {
+    flex: 1 1 0; min-width: 0; min-height: 56px; border-radius: 12px;
+    border: 1px solid #2c3348; background: #1b2030; color: #eef1f8;
+    font-size: 1.5rem; cursor: pointer; touch-action: manipulation;
+  }
+  button.action:active { background: #2a3350; }
+  button.action.indice { outline: 3px solid #ffd166; outline-offset: 1px; }
+  button.action:disabled { opacity: .45; }
+  #btn-indice { font-size: 1.3rem; flex: 1 1 0; }
+  #btn-nouvelle { font-size: 1rem; font-weight: 700; flex: 2 1 0; }
+  .instructions {
+    width: 100%; max-width: 560px; color: #9aa6c2; font-size: .88rem;
+    line-height: 1.45; padding: 6px 4px 12px; text-align: center;
+  }
+  .instructions strong { color: #eef1f8; }
+</style>
+</head>
+<body>
+<header>
+  <h1><span class="tourne">🌀</span> Gravité rotative</h1>
+  <div class="stats">
+    <div class="stat"><div class="libelle">Score</div><div class="valeur" id="score">0</div></div>
+    <div class="stat" id="stat-rotations"><div class="libelle">Rotations</div><div class="valeur" id="rotations">20</div></div>
+    <div class="stat"><div class="libelle">Record</div><div class="valeur" id="record">0</div></div>
+  </div>
+</header>
+
+<div id="plateau-wrap">
+  <canvas id="jeu" aria-label="Plateau de jeu. Balaye dans une direction pour changer la gravité."></canvas>
+  <div id="gravite-chip"><span id="gravite-fleche">⬇</span><span>gravité</span></div>
+  <button id="btn-son" aria-label="Activer ou couper le son">🔊</button>
+  <div id="message" role="status"></div>
+  <div id="fin">
+    <h2>Partie terminée</h2>
+    <div class="score-final" id="score-final"></div>
+    <div id="record-final"></div>
+    <button class="action" id="btn-rejouer" style="flex:0 0 auto;padding:0 22px;font-size:1.05rem;font-weight:700;">🔄 Rejouer</button>
+  </div>
+</div>
+
+<div class="controles">
+  <div class="fleches">
+    <button class="action" data-dir="gauche" aria-label="Gravité vers la gauche">⬅</button>
+    <button class="action" data-dir="haut" aria-label="Gravité vers le haut">⬆</button>
+    <button class="action" data-dir="bas" aria-label="Gravité vers le bas">⬇</button>
+    <button class="action" data-dir="droite" aria-label="Gravité vers la droite">➡</button>
+  </div>
+  <button class="action" id="btn-indice" aria-label="Indice">💡</button>
+  <button class="action" id="btn-nouvelle">Nouvelle partie</button>
+</div>
+
+<p class="instructions">
+  <strong>Balaye</strong> sur le plateau (ou flèches du clavier) pour tourner la gravité :
+  tous les blocs glissent dans cette direction. Un groupe de <strong>4 blocs ou plus</strong>
+  de même couleur qui se touchent explose, et les cascades rapportent plus.
+  Les cascades et les gros groupes te redonnent des rotations. Prévois-les avant de tourner!
+</p>
+
+<script>
+"use strict";
+/* ===== LOGIQUE DEBUT (fonctions pures, testées par script) ===== */
+var TAILLE = 8;            // grille 8 x 8
+var NB_BLOCS = 48;         // 48 blocs, 16 cases vides : les vides permettent les réarrangements
+var GROUPE_MIN = 4;        // taille minimale d'un groupe qui explose
+var DIRS = {
+  haut:   { dx: 0, dy: -1, fleche: "⬆", angle: 180 },
+  bas:    { dx: 0, dy: 1,  fleche: "⬇", angle: 0 },
+  gauche: { dx: -1, dy: 0, fleche: "⬅", angle: 90 },
+  droite: { dx: 1, dy: 0,  fleche: "➡", angle: -90 }
+};
+
+function idx(x, y) { return y * TAILLE + x; }
+
+// Glisse tous les blocs d'une grille (valeurs 0 = vide, 1..n = couleur) vers dir.
+// L'ordre relatif des blocs dans chaque ligne/colonne est conservé.
+function glisserGrille(grille, dir) {
+  var d = DIRS[dir], res = new Array(TAILLE * TAILLE).fill(0);
+  for (var ligne = 0; ligne < TAILLE; ligne++) {
+    var valeurs = [];
+    for (var i = 0; i < TAILLE; i++) {
+      var x = d.dx !== 0 ? i : ligne;
+      var y = d.dy !== 0 ? i : ligne;
+      var v = grille[idx(x, y)];
+      if (v !== 0) valeurs.push(v);
+    }
+    // Placement compacté du côté de la gravité
+    for (var j = 0; j < valeurs.length; j++) {
+      var pos = (d.dx === 1 || d.dy === 1) ? (TAILLE - valeurs.length + j) : j;
+      var px = d.dx !== 0 ? pos : ligne;
+      var py = d.dy !== 0 ? pos : ligne;
+      res[idx(px, py)] = valeurs[j];
+    }
+  }
+  return res;
+}
+
+// Groupes de même couleur connectés orthogonalement, taille >= GROUPE_MIN.
+function trouverGroupes(grille) {
+  var vu = new Array(TAILLE * TAILLE).fill(false), groupes = [];
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    var v = grille[idx(x, y)];
+    if (v === 0 || vu[idx(x, y)]) continue;
+    var pile = [[x, y]], cellules = [];
+    vu[idx(x, y)] = true;
+    while (pile.length) {
+      var c = pile.pop(); cellules.push(c);
+      var voisins = [[c[0]+1,c[1]],[c[0]-1,c[1]],[c[0],c[1]+1],[c[0],c[1]-1]];
+      for (var k = 0; k < 4; k++) {
+        var nx = voisins[k][0], ny = voisins[k][1];
+        if (nx < 0 || ny < 0 || nx >= TAILLE || ny >= TAILLE) continue;
+        if (vu[idx(nx, ny)] || grille[idx(nx, ny)] !== v) continue;
+        vu[idx(nx, ny)] = true; pile.push([nx, ny]);
+      }
+    }
+    if (cellules.length >= GROUPE_MIN) groupes.push({ couleur: v, cellules: cellules });
+  }
+  return groupes;
+}
+
+// Nombre de blocs qui exploseraient si on tournait la gravité vers dir.
+function simulerCoup(grille, dir) {
+  var apres = glisserGrille(grille, dir);
+  var groupes = trouverGroupes(apres);
+  var total = 0;
+  for (var i = 0; i < groupes.length; i++) total += groupes[i].cellules.length;
+  return { grille: apres, groupes: groupes, total: total };
+}
+
+function meilleurCoup(grille) {
+  var meilleur = null;
+  for (var dir in DIRS) {
+    var s = simulerCoup(grille, dir);
+    if (!meilleur || s.total > meilleur.total) meilleur = { dir: dir, total: s.total };
+  }
+  return meilleur;
+}
+
+// Points d'une étape d'explosion : taille, bonus gros groupe, multiplicateur de cascade.
+function pointsEtape(groupes, cascade) {
+  var pts = 0;
+  for (var i = 0; i < groupes.length; i++) {
+    var n = groupes[i].cellules.length;
+    pts += n * 10 + Math.max(0, n - GROUPE_MIN) * 20;
+  }
+  return pts * cascade;
+}
+
+// Rotations regagnées : seulement en cascade (+1) ou gros groupe de 7+ (+1 chacun).
+// (1 par groupe rendait la partie pratiquement sans fin en simulation.)
+function rotationsGagnees(groupes, cascade) {
+  var r = 0;
+  if (cascade >= 2) r += 1;
+  for (var i = 0; i < groupes.length; i++) if (groupes[i].cellules.length >= 7) r += 1;
+  return r;
+}
+
+// Nouvelle grille : NB_BLOCS blocs répartis au hasard (vides éparpillés),
+// aucun groupe déjà formé, et au moins un coup qui fait exploser quelque chose.
+function nouvelleGrille(nbCouleurs, rng) {
+  rng = rng || Math.random;
+  for (var essai = 0; essai < 500; essai++) {
+    var positions = [];
+    for (var i = 0; i < TAILLE * TAILLE; i++) positions.push(i);
+    for (var j = positions.length - 1; j > 0; j--) {
+      var k = Math.floor(rng() * (j + 1)), t = positions[j];
+      positions[j] = positions[k]; positions[k] = t;
+    }
+    var grille = new Array(TAILLE * TAILLE).fill(0);
+    for (var b = 0; b < NB_BLOCS; b++) {
+      grille[positions[b]] = 1 + Math.floor(rng() * nbCouleurs);
+    }
+    if (trouverGroupes(grille).length > 0) continue;
+    if (meilleurCoup(grille).total === 0) continue;
+    return grille;
+  }
+  return grille; // pratiquement impossible; grille du dernier essai
+}
+
+// Choisit les cases vides où de nouveaux blocs entrent, du côté opposé à la gravité,
+// avec un peu de hasard pour ne pas remplir toujours les mêmes lignes.
+function casesEntree(grille, dir, nombre, rng) {
+  rng = rng || Math.random;
+  var d = DIRS[dir], vides = [];
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    if (grille[idx(x, y)] !== 0) continue;
+    // Distance au bord opposé à la gravité (0 = collé au bord d'entrée)
+    var dist = d.dy === 1 ? y : d.dy === -1 ? (TAILLE - 1 - y)
+             : d.dx === 1 ? x : (TAILLE - 1 - x);
+    vides.push({ x: x, y: y, cle: dist + rng() * 2.5 });
+  }
+  vides.sort(function (a, b) { return a.cle - b.cle; });
+  return vides.slice(0, nombre);
+}
+/* ===== LOGIQUE FIN ===== */
+
+/* ===== Présentation ===== */
+var COULEURS = [
+  null,
+  { fond: "#e74c3c", clair: "#ff8a7a", symbole: "●" },
+  { fond: "#3498db", clair: "#7ac2f0", symbole: "▲" },
+  { fond: "#2ecc71", clair: "#7ce8a8", symbole: "■" },
+  { fond: "#f1c40f", clair: "#ffe27a", symbole: "◆" },
+  { fond: "#9b59b6", clair: "#cf9ae8", symbole: "★" },
+  { fond: "#e67e22", clair: "#ffb37a", symbole: "✚" }
+];
+var ROTATIONS_DEPART = 20;
+var SEUIL_6E_COULEUR = 6000;
+
+var canvas = document.getElementById("jeu");
+var ctx = canvas.getContext("2d");
+var blocs = [];            // {id, couleur, gx, gy, x, y, echelle, flash}
+var particules = [];
+var textesFlottants = [];
+var prochainId = 1;
+var score = 0, rotations = ROTATIONS_DEPART, nbCouleurs = 5;
+var gravite = "bas";
+var enAnimation = false, partieFinie = false;
+var record = parseInt(localStorage.getItem("gravite_record") || "0", 10) || 0;
+var sonActif = localStorage.getItem("gravite_son") !== "0";
+var dernierCoup = Date.now();
+
+function grilleActuelle() {
+  var g = new Array(TAILLE * TAILLE).fill(0);
+  blocs.forEach(function (b) { g[idx(b.gx, b.gy)] = b.couleur; });
+  return g;
+}
+
+function majStats() {
+  document.getElementById("score").textContent = score;
+  document.getElementById("rotations").textContent = rotations;
+  document.getElementById("record").textContent = Math.max(record, score);
+  document.getElementById("stat-rotations").classList.toggle("alerte", rotations <= 3 && !partieFinie);
+  document.getElementById("gravite-fleche").style.transform = "rotate(" + DIRS[gravite].angle + "deg)";
+}
+
+var minuteurMessage = null;
+function afficherMessage(texte) {
+  var el = document.getElementById("message");
+  el.textContent = texte;
+  el.classList.add("visible");
+  clearTimeout(minuteurMessage);
+  minuteurMessage = setTimeout(function () { el.classList.remove("visible"); }, 1600);
+}
+
+/* --- Son rétro Web Audio, aucune musique --- */
+var audioCtx = null;
+function bip(frequence, duree, type, volume, glisserVers) {
+  if (!sonActif) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    var t = audioCtx.currentTime;
+    var osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = type || "square";
+    osc.frequency.setValueAtTime(frequence, t);
+    if (glisserVers) osc.frequency.exponentialRampToValueAtTime(glisserVers, t + duree);
+    gain.gain.setValueAtTime(volume || 0.05, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duree);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(t); osc.stop(t + duree);
+  } catch (e) { /* pas de son, pas de drame */ }
+}
+function sonGlissement() { bip(220, 0.16, "sine", 0.045, 90); }
+function sonExplosion(cascade, taille) {
+  var base = 440 * Math.pow(1.122, cascade - 1);
+  bip(base, 0.12, "square", 0.05, base * 2);
+  setTimeout(function () { bip(base * 1.5, 0.14, "square", 0.045, base * 3); }, 60);
+  if (taille >= 8) setTimeout(function () { bip(base * 2, 0.2, "triangle", 0.06, base * 4); }, 130);
+}
+function sonFin() { [392, 330, 262, 196].forEach(function (f, i) {
+  setTimeout(function () { bip(f, 0.22, "triangle", 0.06); }, i * 170); }); }
+
+/* --- Rendu (positions en unités de case, indépendant du taux de rafraîchissement) --- */
+function redimensionner() {
+  var rect = canvas.getBoundingClientRect();
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+}
+window.addEventListener("resize", redimensionner);
+
+function dessiner() {
+  var taillePx = canvas.width;
+  var casePx = taillePx / TAILLE;
+  ctx.clearRect(0, 0, taillePx, taillePx);
+  // Cases vides
+  ctx.fillStyle = "rgba(255,255,255,0.045)";
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    arrondi(x * casePx + 3, y * casePx + 3, casePx - 6, casePx - 6, casePx * 0.18);
+    ctx.fill();
+  }
+  blocs.forEach(function (b) {
+    var c = COULEURS[b.couleur];
+    var marge = casePx * 0.07;
+    var taille = (casePx - marge * 2) * b.echelle;
+    var px = b.x * casePx + (casePx - taille) / 2;
+    var py = b.y * casePx + (casePx - taille) / 2;
+    ctx.save();
+    if (b.flash > 0) { ctx.shadowColor = "#ffffff"; ctx.shadowBlur = casePx * 0.35 * b.flash; }
+    var degrade = ctx.createLinearGradient(px, py, px, py + taille);
+    degrade.addColorStop(0, b.flash > 0.4 ? "#ffffff" : c.clair);
+    degrade.addColorStop(1, c.fond);
+    ctx.fillStyle = degrade;
+    arrondi(px, py, taille, taille, taille * 0.22);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.font = "700 " + Math.round(taille * 0.42) + "px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(c.symbole, b.x * casePx + casePx / 2, b.y * casePx + casePx / 2 + 1);
+  });
+  particules.forEach(function (p) {
+    ctx.globalAlpha = Math.max(0, p.vie);
+    ctx.fillStyle = p.couleur;
+    ctx.beginPath();
+    ctx.arc(p.x * casePx, p.y * casePx, casePx * 0.09 * p.vie + 1, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+  textesFlottants.forEach(function (t) {
+    ctx.globalAlpha = Math.max(0, t.vie);
+    ctx.fillStyle = "#ffd166";
+    ctx.font = "800 " + Math.round(casePx * 0.5) + "px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(t.texte, t.x * casePx, t.y * casePx);
+  });
+  ctx.globalAlpha = 1;
+}
+function arrondi(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+var dernierRendu = performance.now();
+function boucleRendu(maintenant) {
+  var dt = Math.min(0.05, (maintenant - dernierRendu) / 1000);
+  dernierRendu = maintenant;
+  particules = particules.filter(function (p) {
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 6 * dt; p.vie -= dt * 1.6;
+    return p.vie > 0;
+  });
+  textesFlottants = textesFlottants.filter(function (t) {
+    t.y -= dt * 0.9; t.vie -= dt * 0.8;
+    return t.vie > 0;
+  });
+  dessiner();
+  requestAnimationFrame(boucleRendu);
+}
+
+/* --- Animation par interpolation temporelle (ms), pas par image --- */
+function animer(duree, etape) {
+  return new Promise(function (resolve) {
+    var debut = performance.now();
+    function pas(maintenant) {
+      var p = Math.min(1, (maintenant - debut) / duree);
+      etape(p);
+      if (p < 1) requestAnimationFrame(pas); else resolve();
+    }
+    requestAnimationFrame(pas);
+  });
+}
+function adoucir(p) { return 1 - Math.pow(1 - p, 3); }
+
+// Assigne les positions cibles après glissement vers dir, puis anime.
+function glisserBlocs(dir) {
+  var d = DIRS[dir];
+  for (var ligne = 0; ligne < TAILLE; ligne++) {
+    var dansLigne = blocs.filter(function (b) {
+      return d.dx !== 0 ? b.gy === ligne : b.gx === ligne;
+    }).sort(function (a, b) { return d.dx !== 0 ? a.gx - b.gx : a.gy - b.gy; });
+    dansLigne.forEach(function (b, j) {
+      var pos = (d.dx === 1 || d.dy === 1) ? (TAILLE - dansLigne.length + j) : j;
+      if (d.dx !== 0) b.gx = pos; else b.gy = pos;
+    });
+  }
+  var departs = blocs.map(function (b) { return { b: b, x: b.x, y: b.y }; });
+  return animer(240, function (p) {
+    var e = adoucir(p);
+    departs.forEach(function (dep) {
+      dep.b.x = dep.x + (dep.b.gx - dep.x) * e;
+      dep.b.y = dep.y + (dep.b.gy - dep.y) * e;
+    });
+  });
+}
+
+function exploser(groupes, cascade) {
+  var cellules = [];
+  groupes.forEach(function (g) { cellules = cellules.concat(g.cellules); });
+  var aExploser = blocs.filter(function (b) {
+    return cellules.some(function (c) { return c[0] === b.gx && c[1] === b.gy; });
+  });
+  // Flash d'avertissement : on voit le groupe qui va exploser
+  return animer(300, function (p) {
+    var f = Math.sin(p * Math.PI);
+    aExploser.forEach(function (b) { b.flash = f; b.echelle = 1 + f * 0.12; });
+  }).then(function () {
+    sonExplosion(cascade, cellules.length);
+    aExploser.forEach(function (b) {
+      for (var i = 0; i < 7; i++) {
+        particules.push({
+          x: b.gx + 0.5, y: b.gy + 0.5,
+          vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5 - 1.5,
+          vie: 0.7 + Math.random() * 0.4, couleur: COULEURS[b.couleur].clair
+        });
+      }
+    });
+    var cx = 0, cy = 0;
+    cellules.forEach(function (c) { cx += c[0] + 0.5; cy += c[1] + 0.5; });
+    var pts = pointsEtape(groupes, cascade);
+    textesFlottants.push({
+      x: cx / cellules.length, y: cy / cellules.length,
+      texte: "+" + pts + (cascade > 1 ? "  cascade ×" + cascade : ""), vie: 1.1
+    });
+    blocs = blocs.filter(function (b) { return aExploser.indexOf(b) === -1; });
+    return cellules.length;
+  });
+}
+
+function faireEntrer(nombre, dir) {
+  var d = DIRS[dir];
+  var cases = casesEntree(grilleActuelle(), dir, nombre);
+  var nouveaux = cases.map(function (c, i) {
+    var b = {
+      id: prochainId++, couleur: 1 + Math.floor(Math.random() * nbCouleurs),
+      gx: c.x, gy: c.y,
+      x: c.x - d.dx * (2 + i * 0.35), y: c.y - d.dy * (2 + i * 0.35),
+      echelle: 1, flash: 0
+    };
+    blocs.push(b);
+    return { b: b, x: b.x, y: b.y };
+  });
+  return animer(300, function (p) {
+    var e = adoucir(p);
+    nouveaux.forEach(function (dep) {
+      dep.b.x = dep.x + (dep.b.gx - dep.x) * e;
+      dep.b.y = dep.y + (dep.b.gy - dep.y) * e;
+    });
+  });
+}
+
+function melanger() {
+  afficherMessage("🔀 Aucun coup possible : mélange!");
+  bip(330, 0.18, "triangle", 0.05, 660);
+  var grille = nouvelleGrille(nbCouleurs);
+  var cibles = [];
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    if (grille[idx(x, y)] !== 0) cibles.push({ x: x, y: y, couleur: grille[idx(x, y)] });
+  }
+  // Réassigne couleurs et positions aux blocs existants (même nombre)
+  blocs.forEach(function (b, i) {
+    b.gx = cibles[i].x; b.gy = cibles[i].y; b.couleur = cibles[i].couleur;
+  });
+  var departs = blocs.map(function (b) { return { b: b, x: b.x, y: b.y }; });
+  return animer(450, function (p) {
+    var e = adoucir(p);
+    departs.forEach(function (dep) {
+      dep.b.x = dep.x + (dep.b.gx - dep.x) * e;
+      dep.b.y = dep.y + (dep.b.gy - dep.y) * e;
+      dep.b.echelle = 1 - Math.sin(p * Math.PI) * 0.25;
+    });
+  }).then(function () { blocs.forEach(function (b) { b.echelle = 1; }); });
+}
+
+function terminerPartie() {
+  partieFinie = true;
+  sonFin();
+  if (score > record) {
+    record = score;
+    localStorage.setItem("gravite_record", String(record));
+    document.getElementById("record-final").textContent = "🏆 Nouveau record!";
+  } else {
+    document.getElementById("record-final").textContent = "Record : " + record;
+  }
+  document.getElementById("score-final").textContent = "Score : " + score;
+  document.getElementById("fin").classList.add("visible");
+  majStats();
+}
+
+function jouerCoup(dir) {
+  if (enAnimation || partieFinie) return Promise.resolve();
+  enAnimation = true;
+  dernierCoup = Date.now();
+  document.querySelectorAll("button.action[data-dir]").forEach(function (b) {
+    b.classList.remove("indice");
+  });
+  gravite = dir;
+  rotations--;
+  majStats();
+  sonGlissement();
+  var cascade = 0;
+  function etapeExplosion() {
+    var groupes = trouverGroupes(grilleActuelle());
+    if (groupes.length === 0) return Promise.resolve();
+    cascade++;
+    var pts = pointsEtape(groupes, cascade);
+    score += pts;
+    rotations += rotationsGagnees(groupes, cascade);
+    if (nbCouleurs === 5 && score >= SEUIL_6E_COULEUR) {
+      nbCouleurs = 6;
+      afficherMessage("⭐ 6e couleur débloquée!");
+    }
+    majStats();
+    return exploser(groupes, cascade).then(function (nbExploses) {
+      return glisserBlocs(dir).then(function () {
+        return faireEntrer(nbExploses, dir);
+      });
+    }).then(etapeExplosion);
+  }
+  return glisserBlocs(dir)
+    .then(etapeExplosion)
+    .then(function () {
+      if (meilleurCoup(grilleActuelle()).total === 0) return melanger();
+    })
+    .then(function () {
+      enAnimation = false;
+      majStats();
+      if (rotations <= 0) terminerPartie();
+    });
+}
+
+function nouvellePartie() {
+  score = 0; rotations = ROTATIONS_DEPART; nbCouleurs = 5;
+  gravite = "bas"; partieFinie = false; enAnimation = false;
+  particules = []; textesFlottants = [];
+  document.getElementById("fin").classList.remove("visible");
+  var grille = nouvelleGrille(nbCouleurs);
+  blocs = [];
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    var v = grille[idx(x, y)];
+    if (v !== 0) blocs.push({
+      id: prochainId++, couleur: v, gx: x, gy: y, x: x, y: y - TAILLE, echelle: 1, flash: 0
+    });
+  }
+  majStats();
+  // Les blocs tombent en place au départ
+  enAnimation = true;
+  var departs = blocs.map(function (b) { return { b: b, y: b.y }; });
+  animer(550, function (p) {
+    var e = adoucir(p);
+    departs.forEach(function (dep) { dep.b.y = dep.y + (dep.b.gy - dep.y) * e; });
+  }).then(function () { enAnimation = false; dernierCoup = Date.now(); });
+}
+
+/* --- Contrôles : balayage tactile d'abord --- */
+var toucheDepart = null, balayageFait = false;
+canvas.addEventListener("pointerdown", function (e) {
+  toucheDepart = { x: e.clientX, y: e.clientY };
+  balayageFait = false;
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+});
+canvas.addEventListener("pointermove", function (e) {
+  if (!toucheDepart || balayageFait) return;
+  var dx = e.clientX - toucheDepart.x, dy = e.clientY - toucheDepart.y;
+  var SEUIL = 24; // px : assez pour éviter les faux départs, assez court pour être vif
+  if (Math.max(Math.abs(dx), Math.abs(dy)) < SEUIL) return;
+  balayageFait = true;
+  var dir = Math.abs(dx) > Math.abs(dy)
+    ? (dx > 0 ? "droite" : "gauche")
+    : (dy > 0 ? "bas" : "haut");
+  jouerCoup(dir);
+});
+function finTouche() { toucheDepart = null; balayageFait = false; }
+canvas.addEventListener("pointerup", finTouche);
+canvas.addEventListener("pointercancel", finTouche);
+canvas.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
+
+document.querySelectorAll("button.action[data-dir]").forEach(function (btn) {
+  btn.addEventListener("click", function () { jouerCoup(btn.dataset.dir); });
+});
+document.getElementById("btn-nouvelle").addEventListener("click", nouvellePartie);
+document.getElementById("btn-rejouer").addEventListener("click", nouvellePartie);
+document.getElementById("btn-indice").addEventListener("click", function () {
+  if (enAnimation || partieFinie) return;
+  var meilleur = meilleurCoup(grilleActuelle());
+  var btn = document.querySelector('button.action[data-dir="' + meilleur.dir + '"]');
+  if (btn) {
+    btn.classList.add("indice");
+    setTimeout(function () { btn.classList.remove("indice"); }, 1800);
+  }
+  bip(880, 0.1, "sine", 0.04);
+});
+var btnSon = document.getElementById("btn-son");
+function majBoutonSon() { btnSon.textContent = sonActif ? "🔊" : "🔇"; }
+btnSon.addEventListener("click", function () {
+  sonActif = !sonActif;
+  localStorage.setItem("gravite_son", sonActif ? "1" : "0");
+  majBoutonSon();
+  if (sonActif) bip(660, 0.1, "sine", 0.04);
+});
+majBoutonSon();
+
+var TOUCHES = {
+  ArrowUp: "haut", ArrowDown: "bas", ArrowLeft: "gauche", ArrowRight: "droite",
+  w: "haut", s: "bas", a: "gauche", d: "droite",
+  W: "haut", S: "bas", A: "gauche", D: "droite"
+};
+document.addEventListener("keydown", function (e) {
+  var dir = TOUCHES[e.key];
+  if (dir) { e.preventDefault(); jouerCoup(dir); }
+});
+
+/* Manette : croix directionnelle et manche gauche, front montant seulement */
+var manettePrecedente = {};
+setInterval(function () {
+  var manettes = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (var i = 0; i < manettes.length; i++) {
+    var m = manettes[i];
+    if (!m) continue;
+    var etat = {
+      haut: (m.buttons[12] && m.buttons[12].pressed) || m.axes[1] < -0.6,
+      bas: (m.buttons[13] && m.buttons[13].pressed) || m.axes[1] > 0.6,
+      gauche: (m.buttons[14] && m.buttons[14].pressed) || m.axes[0] < -0.6,
+      droite: (m.buttons[15] && m.buttons[15].pressed) || m.axes[0] > 0.6
+    };
+    for (var dir in etat) {
+      if (etat[dir] && !manettePrecedente[dir]) jouerCoup(dir);
+      manettePrecedente[dir] = etat[dir];
+    }
+  }
+}, 80);
+
+/* Indice discret si le joueur réfléchit longtemps */
+setInterval(function () {
+  if (!enAnimation && !partieFinie && Date.now() - dernierCoup > 12000) {
+    document.getElementById("btn-indice").classList.add("indice");
+  } else {
+    document.getElementById("btn-indice").classList.remove("indice");
+  }
+}, 1000);
+
+redimensionner();
+nouvellePartie();
+requestAnimationFrame(boucleRendu);
+</script>
+</body>
+</html>
