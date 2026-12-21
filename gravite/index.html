@@ -265,6 +265,7 @@
     et se compactent dans cette direction. Tu ne déplaces pas les pièces une à une, tu tournes le monde.
     Prévois les cascades avant de tourner!</p>
     <ul>
+      <li><strong>Aperçu du coup :</strong> maintiens ton doigt sur le plateau et glisse lentement dans une direction : les blocs fantômes montrent où ils atterriraient, et un groupe qui exploserait est entouré en jaune. Relâche assez loin pour jouer, reviens près du départ ou relâche trop tôt pour annuler sans perdre de rotation. Un balayage rapide joue tout de suite, comme avant.</li>
       <li>Un groupe de <strong>4 blocs ou plus</strong> de même couleur qui se touchent (haut, bas, gauche, droite) explose. De nouveaux blocs entrent ensuite, ce qui peut créer des <strong>cascades</strong> qui rapportent de plus en plus de points.</li>
       <li>Chaque coup coûte <strong>1 rotation</strong>. Tu en regagnes une en cascade, et une par groupe de <strong>7 blocs ou plus</strong>. La partie se termine quand il ne reste plus de rotations.</li>
       <li><strong>Mode Normal</strong> 🎯 : tu as <strong>3 indices</strong> 💡 au départ, et tu en gagnes un à chaque <strong>1 000 points</strong>. L’indice surligne la meilleure direction.</li>
@@ -276,8 +277,10 @@
       <li>Sur mobile, touche <strong>⛶ plein écran</strong> en haut : le geste retour de bord y est fortement réduit, tes balayages vers la droite restent dans le jeu. Balaye depuis le plateau, pas du bord extrême de l’écran.</li>
       <li>Après la mise en ligne à l’adresse stable, tu pourras aussi <strong>installer le jeu</strong> sur ton écran d’accueil (menu du navigateur, « Installer l’application ») : en app installée, il n’y a plus la navigation par balayage de Chrome.</li>
     </ul>
-    <p><strong>Contrôles :</strong> balayage tactile sur le plateau, boutons flèches sous le plateau,
-    flèches du clavier ou WASD, et manette (croix directionnelle ou manche gauche).</p>
+    <p><strong>Contrôles :</strong> balayage tactile sur le plateau (lent pour l’aperçu, rapide pour jouer
+    tout de suite), boutons flèches sous le plateau, flèches du clavier ou WASD maintenues pour
+    l’aperçu puis relâchées pour jouer, et manette (croix directionnelle ou manche gauche maintenu
+    pour l’aperçu, relâché pour jouer).</p>
   </div>
 </div>
 
@@ -399,6 +402,40 @@ function meilleurCoup(grille) {
   return meilleur;
 }
 
+// Aperçu fidèle d'un coup : même glissement/compactage que le vrai coup
+// (glisserGrille), plus les cellules des groupes de 4+ qui se formeraient.
+// Fonction pure : ne modifie pas la grille d'origine.
+function calculerApercu(grille, dir) {
+  var sim = simulerCoup(grille, dir);
+  var cellulesGroupe = [];
+  sim.groupes.forEach(function (g) {
+    g.cellules.forEach(function (c) { cellulesGroupe.push(c); });
+  });
+  return { dir: dir, grille: sim.grille, groupes: sim.groupes,
+           cellulesGroupe: cellulesGroupe, total: sim.total };
+}
+
+// Seuils du geste tactile d'aperçu (pixels, ms).
+var SEUIL_APERCU_PX = 14;        // glisser lent : l'aperçu apparaît
+var SEUIL_COUP_PX = 48;          // relâcher au-delà joue; en deçà, annulation
+var SEUIL_RAPIDE_PX = 56;        // balayage rapide : coup immédiat pendant le geste
+var DUREE_RAPIDE_MS = 170;       // ...si ce déplacement arrive dans ce délai
+
+// Décision pure pour un geste en cours, dx/dy depuis le point de départ.
+// Retourne {dir, etat} : "rien" (trop près du départ : pas d'aperçu, relâcher
+// annule), "apercu" (fantômes affichés; pret=true si relâcher jouerait),
+// "immediat" (balayage rapide : jouer tout de suite, sans attendre le relâchement).
+function decisionGeste(dx, dy, dureeMs) {
+  var distance = Math.max(Math.abs(dx), Math.abs(dy));
+  var dir = Math.abs(dx) >= Math.abs(dy)
+    ? (dx > 0 ? "droite" : "gauche")
+    : (dy > 0 ? "bas" : "haut");
+  if (distance < SEUIL_APERCU_PX) return { dir: null, etat: "rien", pret: false, distance: distance };
+  if (distance >= SEUIL_RAPIDE_PX && dureeMs <= DUREE_RAPIDE_MS)
+    return { dir: dir, etat: "immediat", pret: true, distance: distance };
+  return { dir: dir, etat: "apercu", pret: distance >= SEUIL_COUP_PX, distance: distance };
+}
+
 // Points d'une étape d'explosion : taille, bonus gros groupe, multiplicateur de cascade.
 function pointsEtape(groupes, cascade) {
   var pts = 0;
@@ -512,6 +549,7 @@ var mode = localStorage.getItem("gravite_mode") === "facile" ? "facile" : "norma
 var indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
 var gravite = "bas";
 var enAnimation = false, partieFinie = false, instructionsOuvertes = false, classementOuvert = false;
+var apercu = null; // {dir, grille, groupes, cellulesGroupe, total, pret, source} ou null
 var scoreEnAttente = null; // score de fin de partie qui attend un nom pour le top 10
 
 function lireTop10(m) {
@@ -652,6 +690,7 @@ function dessiner() {
   }
   blocs.forEach(function (b) {
     var c = COULEURS[b.couleur];
+    ctx.globalAlpha = apercu ? 0.3 : 1; // vrais blocs en retrait pendant l'aperçu
     var marge = casePx * 0.07;
     var taille = (casePx - marge * 2) * b.echelle;
     var px = b.x * casePx + (casePx - taille) / 2;
@@ -669,7 +708,9 @@ function dessiner() {
     ctx.font = "700 " + Math.round(taille * 0.42) + "px system-ui, sans-serif";
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
     ctx.fillText(c.symbole, b.x * casePx + casePx / 2, b.y * casePx + casePx / 2 + 1);
+    ctx.globalAlpha = 1;
   });
+  dessinerApercu(casePx);
   particules.forEach(function (p) {
     ctx.globalAlpha = Math.max(0, p.vie);
     ctx.fillStyle = p.couleur;
@@ -686,6 +727,48 @@ function dessiner() {
     ctx.fillText(t.texte, t.x * casePx, t.y * casePx);
   });
   ctx.globalAlpha = 1;
+}
+// Fantômes de l'aperçu : blocs semi-transparents aux positions d'atterrissage
+// exactes du coup envisagé. Les cellules d'un groupe de 4+ qui se formerait
+// sont entourées en jaune pulsant (temps réel, indépendant du taux de
+// rafraîchissement). Plus opaque quand relâcher jouerait le coup (pret).
+function dessinerApercu(casePx) {
+  if (!apercu) return;
+  var enGroupe = {};
+  apercu.cellulesGroupe.forEach(function (c) { enGroupe[idx(c[0], c[1])] = true; });
+  var pulsation = 0.72 + 0.28 * Math.sin(performance.now() / 140);
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    var v = apercu.grille[idx(x, y)];
+    if (v === 0) continue;
+    var c = COULEURS[v];
+    var marge = casePx * 0.07;
+    var taille = casePx - marge * 2;
+    var px = x * casePx + marge, py = y * casePx + marge;
+    var groupe = !!enGroupe[idx(x, y)];
+    ctx.save();
+    ctx.globalAlpha = groupe ? 0.95 : (apercu.pret ? 0.82 : 0.58);
+    ctx.fillStyle = c.fond;
+    arrondi(px, py, taille, taille, taille * 0.22);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    if (groupe) {
+      ctx.strokeStyle = "rgba(255,209,102," + pulsation.toFixed(3) + ")";
+      ctx.lineWidth = Math.max(3, casePx * 0.09);
+      ctx.shadowColor = "#ffd166";
+      ctx.shadowBlur = casePx * 0.22 * pulsation;
+    } else {
+      ctx.strokeStyle = apercu.pret ? "rgba(255,255,255,0.9)" : "rgba(255,255,255,0.55)";
+      ctx.lineWidth = Math.max(1.5, casePx * 0.035);
+      ctx.setLineDash([casePx * 0.14, casePx * 0.1]);
+    }
+    arrondi(px, py, taille, taille, taille * 0.22);
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.font = "700 " + Math.round(taille * 0.42) + "px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(c.symbole, x * casePx + casePx / 2, y * casePx + casePx / 2 + 1);
+  }
 }
 function arrondi(x, y, w, h, r) {
   ctx.beginPath();
@@ -874,8 +957,23 @@ document.getElementById("form-nom").addEventListener("submit", function (e) {
   bip(1046, 0.15, "triangle", 0.06, 1568);
 });
 
+function peutJouer() {
+  return !enAnimation && !partieFinie && !instructionsOuvertes && !classementOuvert;
+}
+function montrerApercu(dir, pret, source) {
+  if (!peutJouer()) { apercu = null; return; }
+  var a = calculerApercu(grilleActuelle(), dir);
+  a.pret = !!pret;
+  a.source = source || "tactile";
+  apercu = a;
+}
+function effacerApercu(source) {
+  if (!source || (apercu && apercu.source === source)) apercu = null;
+}
+
 function jouerCoup(dir) {
   if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert) return Promise.resolve();
+  apercu = null;
   enAnimation = true;
   dernierCoup = Date.now();
   if (typeof armerGardeHistorique === "function") armerGardeHistorique();
@@ -941,6 +1039,7 @@ function nouvellePartie() {
   indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
   record = records[mode];
   gravite = "bas"; partieFinie = false; enAnimation = false; scoreEnAttente = null;
+  apercu = null;
   majDefilementPermis();
   particules = []; textesFlottants = [];
   document.getElementById("fin").classList.remove("visible");
@@ -965,34 +1064,62 @@ function nouvellePartie() {
   }).then(function () { enAnimation = false; dernierCoup = Date.now(); });
 }
 
-/* --- Contrôles : balayage tactile d'abord --- */
-var toucheDepart = null, balayageFait = false;
+/* --- Contrôles : balayage tactile d'abord, avec aperçu du coup ---
+   Glisser lentement : dès 14 px, les fantômes montrent l'atterrissage dans
+   la direction dominante (groupe de 4+ entouré en jaune); relâcher à 48 px
+   ou plus joue, revenir près du départ ou relâcher avant annule sans
+   consommer de rotation. Balayage rapide (56 px en 170 ms ou moins) : coup
+   immédiat pendant le geste, comme avant, sans attendre le relâchement. */
+var toucheDepart = null;
 canvas.addEventListener("pointerdown", function (e) {
-  toucheDepart = { x: e.clientX, y: e.clientY,
+  if (e.isPrimary === false) return;
+  toucheDepart = { x: e.clientX, y: e.clientY, debut: performance.now(),
+    id: e.pointerId, joue: !peutJouer(), avertiBord: false,
     bord: estBalayageDeBord(e.clientX, window.innerWidth) };
-  balayageFait = false;
   try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
 });
 canvas.addEventListener("pointermove", function (e) {
-  if (!toucheDepart || balayageFait) return;
+  if (!toucheDepart || toucheDepart.joue || e.pointerId !== toucheDepart.id) return;
   var dx = e.clientX - toucheDepart.x, dy = e.clientY - toucheDepart.y;
-  var SEUIL = 24; // px : assez pour éviter les faux départs, assez court pour être vif
-  if (Math.max(Math.abs(dx), Math.abs(dy)) < SEUIL) return;
-  balayageFait = true;
   if (toucheDepart.bord) {
-    // Parti du bord extreme : zone du geste retour du telephone. On ne joue
-    // pas le coup et on le dit, au lieu de perdre un coup ou de quitter.
-    afficherMessage("👆 Balaye depuis le plateau, pas du bord");
+    // Parti du bord extreme : zone du geste retour du telephone. Ni apercu
+    // ni coup, et on le dit, au lieu de perdre un coup ou de quitter.
+    effacerApercu("tactile");
+    if (!toucheDepart.avertiBord && Math.max(Math.abs(dx), Math.abs(dy)) >= 24) {
+      toucheDepart.avertiBord = true;
+      afficherMessage("👆 Balaye depuis le plateau, pas du bord");
+    }
     return;
   }
-  var dir = Math.abs(dx) > Math.abs(dy)
-    ? (dx > 0 ? "droite" : "gauche")
-    : (dy > 0 ? "bas" : "haut");
-  jouerCoup(dir);
+  var decision = decisionGeste(dx, dy, performance.now() - toucheDepart.debut);
+  if (decision.etat === "rien") {
+    effacerApercu("tactile"); // revenu près du départ : annulation en cours
+  } else if (decision.etat === "immediat") {
+    toucheDepart.joue = true;
+    effacerApercu("tactile");
+    jouerCoup(decision.dir);
+  } else {
+    montrerApercu(decision.dir, decision.pret, "tactile");
+  }
 });
-function finTouche() { toucheDepart = null; balayageFait = false; }
+function finTouche(e) {
+  if (!toucheDepart || (e && e.pointerId !== toucheDepart.id)) return;
+  var depart = toucheDepart;
+  toucheDepart = null;
+  if (depart.joue || depart.bord) { effacerApercu("tactile"); return; }
+  // Relâcher au-delà du seuil joue; avant, annulation sans rotation consommée.
+  var dx = e.clientX - depart.x, dy = e.clientY - depart.y;
+  var decision = decisionGeste(dx, dy, performance.now() - depart.debut);
+  effacerApercu("tactile");
+  if (decision.dir && decision.distance >= SEUIL_COUP_PX) jouerCoup(decision.dir);
+}
+function annulerTouche(e) {
+  if (!toucheDepart || (e && e.pointerId !== toucheDepart.id)) return;
+  toucheDepart = null;
+  effacerApercu("tactile");
+}
 canvas.addEventListener("pointerup", finTouche);
-canvas.addEventListener("pointercancel", finTouche);
+canvas.addEventListener("pointercancel", annulerTouche);
 canvas.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
 
 document.querySelectorAll("button.action[data-dir]").forEach(function (btn) {
@@ -1094,18 +1221,40 @@ var TOUCHES = {
   w: "haut", s: "bas", a: "gauche", d: "droite",
   W: "haut", S: "bas", A: "gauche", D: "droite"
 };
+/* Clavier : maintenir une flèche/WASD montre l'aperçu, relâcher joue.
+   Échap pendant l'aperçu annule sans jouer. */
+var toucheClavier = null; // {cle, dir} pendant un aperçu clavier
 document.addEventListener("keydown", function (e) {
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
   if (instructionsOuvertes || classementOuvert) {
     if (e.key === "Escape") { basculerInstructions(false); basculerClassement(false); }
     return;
   }
+  if (e.key === "Escape" && toucheClavier) {
+    toucheClavier = null;
+    effacerApercu("clavier");
+    return;
+  }
   var dir = TOUCHES[e.key];
-  if (dir) { e.preventDefault(); jouerCoup(dir); }
+  if (!dir) return;
+  e.preventDefault();
+  if (e.repeat) return; // maintien : l'aperçu reste, pas de répétition
+  if (!peutJouer()) return;
+  toucheClavier = { cle: e.key, dir: dir };
+  montrerApercu(dir, true, "clavier");
+});
+document.addEventListener("keyup", function (e) {
+  if (!toucheClavier || e.key !== toucheClavier.cle) return;
+  var dir = toucheClavier.dir;
+  toucheClavier = null;
+  effacerApercu("clavier");
+  jouerCoup(dir);
 });
 
-/* Manette : croix directionnelle et manche gauche, front montant seulement */
+/* Manette : croix directionnelle et manche gauche. Maintenir une direction
+   montre l'aperçu, la relâcher joue le coup. */
 var manettePrecedente = {};
+var manetteApercuDir = null;
 setInterval(function () {
   var manettes = navigator.getGamepads ? navigator.getGamepads() : [];
   for (var i = 0; i < manettes.length; i++) {
@@ -1118,7 +1267,14 @@ setInterval(function () {
       droite: (m.buttons[15] && m.buttons[15].pressed) || m.axes[0] > 0.6
     };
     for (var dir in etat) {
-      if (etat[dir] && !manettePrecedente[dir]) jouerCoup(dir);
+      if (etat[dir] && !manettePrecedente[dir] && peutJouer()) {
+        manetteApercuDir = dir;
+        montrerApercu(dir, true, "manette");
+      } else if (!etat[dir] && manettePrecedente[dir] && manetteApercuDir === dir) {
+        manetteApercuDir = null;
+        effacerApercu("manette");
+        jouerCoup(dir);
+      }
       manettePrecedente[dir] = etat[dir];
     }
   }
