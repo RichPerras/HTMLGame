@@ -27,8 +27,21 @@
   .stat .libelle { font-size: .68rem; text-transform: uppercase; letter-spacing: .08em; color: #9aa6c2; }
   .stat .valeur { font-size: 1.3rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
   .stat.alerte .valeur { color: #ff6b6b; }
+  .modes { display: flex; gap: 8px; margin-top: 8px; }
+  .modes .segment { display: flex; flex: 1 1 0; min-width: 0; background: #1b2030; border: 1px solid #2c3348; border-radius: 10px; padding: 3px; gap: 3px; }
+  .modes button.mode {
+    flex: 1 1 0; min-width: 0; min-height: 44px; border: 0; border-radius: 8px;
+    background: transparent; color: #9aa6c2; font-size: .95rem; font-weight: 700; cursor: pointer;
+    touch-action: manipulation; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .modes button.mode[aria-pressed="true"] { background: #ffd166; color: #10131c; }
+  #btn-classement {
+    flex: 0 0 auto; min-width: 52px; min-height: 52px; border-radius: 10px;
+    border: 1px solid #2c3348; background: #1b2030; color: #eef1f8;
+    font-size: 1.3rem; cursor: pointer; touch-action: manipulation;
+  }
   #plateau-wrap {
-    position: relative; width: min(100%, calc(100dvh - 252px), 560px);
+    position: relative; width: min(100%, calc(100dvh - 312px), 560px);
     min-width: min(100%, 280px); aspect-ratio: 1 / 1; margin: 4px auto 0;
   }
   canvas#jeu {
@@ -65,8 +78,34 @@
     background: rgba(10,12,20,.78); border-radius: 14px; padding: 20px;
   }
   #fin.visible { display: flex; }
-  #fin h2 { font-size: 1.8rem; }
+  #fin { overflow-y: auto; justify-content: flex-start; padding-top: 16px; }
+  #fin h2 { font-size: 1.6rem; }
   #fin .score-final { font-size: 1.15rem; color: #ffd166; font-weight: 700; }
+  #form-nom { display: none; flex-direction: column; gap: 8px; width: 100%; max-width: 320px; }
+  #form-nom.visible { display: flex; }
+  #form-nom label { font-weight: 700; color: #ffd166; }
+  #champ-nom {
+    min-height: 48px; border-radius: 10px; border: 1px solid #2c3348;
+    background: #10131c; color: #eef1f8; font-size: 1rem; padding: 0 12px; width: 100%;
+  }
+  #btn-enregistrer {
+    min-height: 48px; border-radius: 10px; border: 0; background: #ffd166;
+    color: #10131c; font-size: 1rem; font-weight: 800; cursor: pointer; touch-action: manipulation;
+  }
+  .top10 { width: 100%; max-width: 340px; text-align: left; }
+  .top10 h3 { font-size: 1rem; color: #ffd166; margin-bottom: 6px; text-align: center; }
+  .top10 ol { list-style: none; }
+  .top10 li {
+    display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; border-radius: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .top10 li:nth-child(odd) { background: rgba(255,255,255,.05); }
+  .top10 li.moi { background: rgba(255,209,102,.22); outline: 1px solid #ffd166; }
+  .top10 .rang { flex: 0 0 1.6em; color: #9aa6c2; font-weight: 700; }
+  .top10 .nom { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top10 .pts { font-weight: 800; }
+  .top10 .date { color: #9aa6c2; font-size: .78rem; }
+  .top10 .vide { color: #9aa6c2; text-align: center; padding: 6px; }
   .controles {
     width: 100%; max-width: 560px; display: flex; flex-wrap: wrap; align-items: stretch;
     gap: 8px; padding: 10px 0 4px;
@@ -89,19 +128,20 @@
   #btn-indice:disabled { filter: grayscale(1); cursor: not-allowed; }
   #btn-indice:disabled #indices-restants { background: #9aa6c2; }
   #btn-indice.gagne { animation: indice-gagne .9s ease; }
+  #btn-indice.suggere { outline: 3px solid #ffd166; outline-offset: 2px; animation: indice-gagne 1.2s ease infinite; }
   @keyframes indice-gagne {
     0% { transform: scale(1); }
     35% { transform: scale(1.12); outline: 3px solid #ffd166; outline-offset: 2px; }
     100% { transform: scale(1); }
   }
   #btn-nouvelle { font-size: 1rem; font-weight: 700; flex: 2 1 0; }
-  #panneau-instructions {
+  #panneau-instructions, #panneau-classement {
     position: fixed; inset: 0; z-index: 20; display: flex;
     align-items: flex-start; justify-content: center;
     background: rgba(6,8,14,.72);
     padding: calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 12px);
   }
-  #panneau-instructions[hidden] { display: none; }
+  #panneau-instructions[hidden], #panneau-classement[hidden] { display: none; }
   .instructions-carte {
     width: 100%; max-width: 520px; max-height: calc(100dvh - 24px); overflow-y: auto;
     background: #1b2030; border: 1px solid #2c3348; border-radius: 16px;
@@ -110,7 +150,7 @@
   }
   .instructions-entete { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .instructions-entete h2 { font-size: 1.2rem; color: #eef1f8; }
-  #btn-fermer-instructions {
+  #btn-fermer-instructions, #btn-fermer-classement {
     flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%;
     border: 1px solid #2c3348; background: #10131c; color: #eef1f8;
     font-size: 1.1rem; cursor: pointer;
@@ -119,6 +159,8 @@
   .instructions-carte ul { margin: 8px 0 0 1.15em; }
   .instructions-carte li { margin-top: 6px; }
   .instructions-carte strong { color: #eef1f8; }
+  .instructions-carte .top10 { max-width: none; margin-top: 12px; }
+  .instructions-carte .top10 h3 { text-align: left; }
 </style>
 </head>
 <body>
@@ -128,6 +170,13 @@
     <div class="stat"><div class="libelle">Score</div><div class="valeur" id="score">0</div></div>
     <div class="stat" id="stat-rotations"><div class="libelle">Rotations</div><div class="valeur" id="rotations">20</div></div>
     <div class="stat"><div class="libelle">Record</div><div class="valeur" id="record">0</div></div>
+  </div>
+  <div class="modes" role="group" aria-label="Mode de jeu">
+    <div class="segment">
+      <button class="mode" id="mode-facile" aria-pressed="false">😊 Facile</button>
+      <button class="mode" id="mode-normal" aria-pressed="true">🎯 Normal</button>
+    </div>
+    <button id="btn-classement" aria-label="Afficher les classements (top 10 par mode)" aria-expanded="false" aria-controls="panneau-classement">🏆</button>
   </div>
 </header>
 
@@ -141,6 +190,12 @@
     <h2>Partie terminée</h2>
     <div class="score-final" id="score-final"></div>
     <div id="record-final"></div>
+    <form id="form-nom">
+      <label for="champ-nom">🎉 Tu entres dans le top 10! Ton nom :</label>
+      <input id="champ-nom" type="text" maxlength="16" autocomplete="name" enterkeyhint="done" placeholder="Ton nom">
+      <button type="submit" id="btn-enregistrer">Enregistrer mon score</button>
+    </form>
+    <div class="top10" id="top10-fin"></div>
     <button class="action" id="btn-rejouer" style="flex:0 0 auto;padding:0 22px;font-size:1.05rem;font-weight:700;">🔄 Rejouer</button>
   </div>
 </div>
@@ -168,12 +223,25 @@
     <ul>
       <li>Un groupe de <strong>4 blocs ou plus</strong> de même couleur qui se touchent (haut, bas, gauche, droite) explose. De nouveaux blocs entrent ensuite, ce qui peut créer des <strong>cascades</strong> qui rapportent de plus en plus de points.</li>
       <li>Chaque coup coûte <strong>1 rotation</strong>. Tu en regagnes une en cascade, et une par groupe de <strong>7 blocs ou plus</strong>. La partie se termine quand il ne reste plus de rotations.</li>
-      <li>Tu as <strong>3 indices</strong> 💡 au départ, et tu en gagnes un à chaque <strong>1 000 points</strong>. L’indice surligne la meilleure direction.</li>
+      <li><strong>Mode Normal</strong> 🎯 : tu as <strong>3 indices</strong> 💡 au départ, et tu en gagnes un à chaque <strong>1 000 points</strong>. L’indice surligne la meilleure direction.</li>
+      <li><strong>Mode Facile</strong> 😊 : mêmes règles, mais les indices sont <strong>illimités</strong>, et le bouton indice se signale si tu hésites plus de 12 secondes.</li>
+      <li>Chaque mode a son propre <strong>top 10</strong> 🏆, gardé dans ton navigateur. Si ton score y entre, on te demande ton nom en fin de partie. Changer de mode démarre une nouvelle partie.</li>
       <li>À <strong>6 000 points</strong>, une 6e couleur s’ajoute : ça se corse.</li>
       <li>Si aucun coup ne peut faire exploser un groupe, le plateau se mélange automatiquement.</li>
     </ul>
     <p><strong>Contrôles :</strong> balayage tactile sur le plateau, boutons flèches sous le plateau,
     flèches du clavier ou WASD, et manette (croix directionnelle ou manche gauche).</p>
+  </div>
+</div>
+
+<div id="panneau-classement" hidden>
+  <div class="instructions-carte" role="dialog" aria-modal="true" aria-labelledby="titre-classement">
+    <div class="instructions-entete">
+      <h2 id="titre-classement">🏆 Top 10</h2>
+      <button id="btn-fermer-classement" aria-label="Fermer les classements">✕</button>
+    </div>
+    <div class="top10" id="top10-facile"></div>
+    <div class="top10" id="top10-normal"></div>
   </div>
 </div>
 
@@ -183,8 +251,34 @@
 var TAILLE = 8;            // grille 8 x 8
 var NB_BLOCS = 48;         // 48 blocs, 16 cases vides : les vides permettent les réarrangements
 var GROUPE_MIN = 4;        // taille minimale d'un groupe qui explose
-var INDICES_DEPART = 3;    // indices disponibles au début d'une partie
-var POINTS_PAR_INDICE = 1000; // un indice gagné à chaque tranche de 1000 points franchie
+var INDICES_DEPART = 3;    // indices au début d'une partie en mode Normal
+var POINTS_PAR_INDICE = 1000; // mode Normal : un indice gagné à chaque tranche de 1000 points
+var MODES = {
+  facile: { libelle: "Facile", indicesIllimites: true },
+  normal: { libelle: "Normal", indicesIllimites: false }
+};
+var TOP_MAX = 10;          // on garde les 10 meilleurs scores, par mode
+
+// Un score entre dans le top 10 s'il est positif et soit la liste n'est pas
+// pleine, soit il bat le 10e score (à égalité avec le 10e, on n'entre pas).
+function entreDansTop10(liste, score) {
+  if (!score || score <= 0) return false;
+  if (liste.length < TOP_MAX) return true;
+  return score > liste[TOP_MAX - 1].score;
+}
+
+// Insère une entrée {nom, score, date} dans une copie triée de la liste,
+// coupée à TOP_MAX. Retourne {liste, rang} : rang 1..10, ou -1 si hors top 10.
+function insererTop10(liste, entree) {
+  if (!entreDansTop10(liste, entree.score)) return { liste: liste.slice(), rang: -1 };
+  var copie = liste.slice();
+  var pos = copie.length;
+  for (var i = 0; i < copie.length; i++) {
+    if (entree.score > copie[i].score) { pos = i; break; }
+  }
+  copie.splice(pos, 0, entree);
+  return { liste: copie.slice(0, TOP_MAX), rang: pos + 1 };
+}
 var DIRS = {
   haut:   { dx: 0, dy: -1, fleche: "⬆", angle: 180 },
   bas:    { dx: 0, dy: 1,  fleche: "⬇", angle: 0 },
@@ -344,10 +438,32 @@ var particules = [];
 var textesFlottants = [];
 var prochainId = 1;
 var score = 0, rotations = ROTATIONS_DEPART, nbCouleurs = 5;
-var indices = INDICES_DEPART;
+var mode = localStorage.getItem("gravite_mode") === "facile" ? "facile" : "normal";
+var indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
 var gravite = "bas";
-var enAnimation = false, partieFinie = false, instructionsOuvertes = false;
-var record = parseInt(localStorage.getItem("gravite_record") || "0", 10) || 0;
+var enAnimation = false, partieFinie = false, instructionsOuvertes = false, classementOuvert = false;
+var scoreEnAttente = null; // score de fin de partie qui attend un nom pour le top 10
+
+function lireTop10(m) {
+  try {
+    var brut = JSON.parse(localStorage.getItem("gravite_top10_" + m) || "[]");
+    if (!Array.isArray(brut)) return [];
+    return brut.filter(function (e) {
+      return e && typeof e.score === "number" && e.score > 0;
+    }).slice(0, TOP_MAX);
+  } catch (e) { return []; }
+}
+function ecrireTop10(m, liste) {
+  try { localStorage.setItem("gravite_top10_" + m, JSON.stringify(liste)); } catch (e) {}
+}
+var top10 = { facile: lireTop10("facile"), normal: lireTop10("normal") };
+// Record par mode; l'ancien record unique (avant les modes) devient celui du Normal.
+var records = {
+  facile: parseInt(localStorage.getItem("gravite_record_facile") || "0", 10) || 0,
+  normal: parseInt(localStorage.getItem("gravite_record_normal") ||
+    localStorage.getItem("gravite_record") || "0", 10) || 0
+};
+var record = records[mode];
 var sonActif = localStorage.getItem("gravite_son") !== "0";
 var dernierCoup = Date.now();
 
@@ -362,13 +478,51 @@ function majStats() {
   document.getElementById("rotations").textContent = rotations;
   document.getElementById("record").textContent = Math.max(record, score);
   document.getElementById("stat-rotations").classList.toggle("alerte", rotations <= 3 && !partieFinie);
-  document.getElementById("indices-restants").textContent = indices;
+  var illimites = MODES[mode].indicesIllimites;
+  document.getElementById("indices-restants").textContent = illimites ? "∞" : indices;
   var btnIndice = document.getElementById("btn-indice");
-  btnIndice.disabled = indices <= 0 || partieFinie;
-  btnIndice.setAttribute("aria-label", indices > 0
-    ? "Indice, " + indices + (indices === 1 ? " restant" : " restants")
-    : "Aucun indice restant, gagne-en un à chaque 1000 points");
+  btnIndice.disabled = partieFinie || (!illimites && indices <= 0);
+  btnIndice.setAttribute("aria-label", illimites
+    ? "Indice illimité, mode Facile"
+    : indices > 0
+      ? "Indice, " + indices + (indices === 1 ? " restant" : " restants")
+      : "Aucun indice restant, gagne-en un à chaque 1000 points");
   document.getElementById("gravite-fleche").style.transform = "rotate(" + DIRS[gravite].angle + "deg)";
+}
+
+function afficherTop10(element, m, rangSurligne) {
+  element.textContent = "";
+  var titre = document.createElement("h3");
+  titre.textContent = "🏆 Top 10 — " + MODES[m].libelle;
+  element.appendChild(titre);
+  var liste = top10[m];
+  if (liste.length === 0) {
+    var vide = document.createElement("div");
+    vide.className = "vide";
+    vide.textContent = "Aucun score pour l'instant. À toi de jouer!";
+    element.appendChild(vide);
+    return;
+  }
+  var ol = document.createElement("ol");
+  liste.forEach(function (e, i) {
+    var li = document.createElement("li");
+    if (rangSurligne === i + 1) li.className = "moi";
+    var rang = document.createElement("span"); rang.className = "rang";
+    rang.textContent = (i + 1) + ".";
+    var nom = document.createElement("span"); nom.className = "nom";
+    nom.textContent = e.nom || "Joueur";
+    var date = document.createElement("span"); date.className = "date";
+    if (e.date) {
+      var d = new Date(e.date);
+      if (!isNaN(d)) date.textContent = d.toLocaleDateString("fr-CA",
+        { day: "numeric", month: "short" });
+    }
+    var pts = document.createElement("span"); pts.className = "pts";
+    pts.textContent = e.score;
+    li.appendChild(rang); li.appendChild(nom); li.appendChild(date); li.appendChild(pts);
+    ol.appendChild(li);
+  });
+  element.appendChild(ol);
 }
 
 var minuteurMessage = null;
@@ -609,20 +763,52 @@ function terminerPartie() {
   sonFin();
   if (score > record) {
     record = score;
-    localStorage.setItem("gravite_record", String(record));
-    document.getElementById("record-final").textContent = "🏆 Nouveau record!";
+    records[mode] = score;
+    localStorage.setItem("gravite_record_" + mode, String(record));
+    document.getElementById("record-final").textContent = "🏆 Nouveau record " + MODES[mode].libelle + "!";
   } else {
-    document.getElementById("record-final").textContent = "Record : " + record;
+    document.getElementById("record-final").textContent =
+      "Record " + MODES[mode].libelle + " : " + record;
   }
-  document.getElementById("score-final").textContent = "Score : " + score;
+  document.getElementById("score-final").textContent =
+    "Score : " + score + " (" + MODES[mode].libelle + ")";
+  var formNom = document.getElementById("form-nom");
+  if (entreDansTop10(top10[mode], score)) {
+    scoreEnAttente = score;
+    var champ = document.getElementById("champ-nom");
+    champ.value = localStorage.getItem("gravite_nom") || "";
+    formNom.classList.add("visible");
+    afficherTop10(document.getElementById("top10-fin"), mode, 0);
+    setTimeout(function () { champ.focus(); champ.select(); }, 350);
+  } else {
+    scoreEnAttente = null;
+    formNom.classList.remove("visible");
+    afficherTop10(document.getElementById("top10-fin"), mode, 0);
+  }
   document.getElementById("fin").classList.add("visible");
   majStats();
 }
 
+document.getElementById("form-nom").addEventListener("submit", function (e) {
+  e.preventDefault();
+  if (scoreEnAttente === null) return;
+  var nom = document.getElementById("champ-nom").value.trim().slice(0, 16) || "Joueur";
+  localStorage.setItem("gravite_nom", nom);
+  var resultat = insererTop10(top10[mode],
+    { nom: nom, score: scoreEnAttente, date: new Date().toISOString() });
+  top10[mode] = resultat.liste;
+  ecrireTop10(mode, top10[mode]);
+  scoreEnAttente = null;
+  document.getElementById("form-nom").classList.remove("visible");
+  afficherTop10(document.getElementById("top10-fin"), mode, resultat.rang);
+  bip(1046, 0.15, "triangle", 0.06, 1568);
+});
+
 function jouerCoup(dir) {
-  if (enAnimation || partieFinie || instructionsOuvertes) return Promise.resolve();
+  if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert) return Promise.resolve();
   enAnimation = true;
   dernierCoup = Date.now();
+  document.getElementById("btn-indice").classList.remove("suggere");
   document.querySelectorAll("button.action[data-dir]").forEach(function (b) {
     b.classList.remove("indice");
   });
@@ -639,7 +825,7 @@ function jouerCoup(dir) {
     var ancienScore = score;
     score += pts;
     rotations += rotationsGagnees(groupes, cascade);
-    var gainsIndices = indicesGagnes(ancienScore, score);
+    var gainsIndices = MODES[mode].indicesIllimites ? 0 : indicesGagnes(ancienScore, score);
     if (gainsIndices > 0) {
       indices += gainsIndices;
       var btnIndice = document.getElementById("btn-indice");
@@ -680,10 +866,15 @@ function jouerCoup(dir) {
 }
 
 function nouvellePartie() {
-  score = 0; rotations = ROTATIONS_DEPART; nbCouleurs = 5; indices = INDICES_DEPART;
-  gravite = "bas"; partieFinie = false; enAnimation = false;
+  score = 0; rotations = ROTATIONS_DEPART; nbCouleurs = 5;
+  indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
+  record = records[mode];
+  gravite = "bas"; partieFinie = false; enAnimation = false; scoreEnAttente = null;
   particules = []; textesFlottants = [];
   document.getElementById("fin").classList.remove("visible");
+  document.getElementById("form-nom").classList.remove("visible");
+  document.getElementById("btn-indice").classList.remove("suggere");
+  dernierCoup = Date.now();
   var grille = nouvelleGrille(nbCouleurs);
   blocs = [];
   for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
@@ -728,11 +919,32 @@ canvas.addEventListener("touchmove", function (e) { e.preventDefault(); }, { pas
 document.querySelectorAll("button.action[data-dir]").forEach(function (btn) {
   btn.addEventListener("click", function () { jouerCoup(btn.dataset.dir); });
 });
+function majSelecteurMode() {
+  document.getElementById("mode-facile").setAttribute("aria-pressed", mode === "facile" ? "true" : "false");
+  document.getElementById("mode-normal").setAttribute("aria-pressed", mode === "normal" ? "true" : "false");
+}
+function changerMode(nouveauMode) {
+  if (nouveauMode === mode) return;
+  mode = nouveauMode;
+  localStorage.setItem("gravite_mode", mode);
+  majSelecteurMode();
+  afficherMessage(mode === "facile" ? "😊 Mode Facile : indices illimités" : "🎯 Mode Normal : 3 indices, +1 par 1000 pts");
+  nouvellePartie(); // changer de mode démarre une nouvelle partie
+}
+document.getElementById("mode-facile").addEventListener("click", function () { changerMode("facile"); });
+document.getElementById("mode-normal").addEventListener("click", function () { changerMode("normal"); });
+majSelecteurMode();
+
 document.getElementById("btn-nouvelle").addEventListener("click", nouvellePartie);
 document.getElementById("btn-rejouer").addEventListener("click", nouvellePartie);
 document.getElementById("btn-indice").addEventListener("click", function () {
-  if (enAnimation || partieFinie || indices <= 0) return;
-  indices--;
+  if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert) return;
+  if (!MODES[mode].indicesIllimites) {
+    if (indices <= 0) return;
+    indices--;
+  }
+  dernierCoup = Date.now();
+  this.classList.remove("suggere");
   majStats();
   var meilleur = meilleurCoup(grilleActuelle());
   var btn = document.querySelector('button.action[data-dir="' + meilleur.dir + '"]');
@@ -770,14 +982,37 @@ panneauInstructions.addEventListener("click", function (e) {
   if (e.target === panneauInstructions) basculerInstructions(false);
 });
 
+/* Classements top 10, séparés par mode, derrière le bouton trophée */
+var btnClassement = document.getElementById("btn-classement");
+var panneauClassement = document.getElementById("panneau-classement");
+var btnFermerClassement = document.getElementById("btn-fermer-classement");
+function basculerClassement(ouvrir) {
+  classementOuvert = ouvrir;
+  panneauClassement.hidden = !ouvrir;
+  btnClassement.setAttribute("aria-expanded", ouvrir ? "true" : "false");
+  if (ouvrir) {
+    afficherTop10(document.getElementById("top10-facile"), "facile", 0);
+    afficherTop10(document.getElementById("top10-normal"), "normal", 0);
+    btnFermerClassement.focus();
+  } else {
+    btnClassement.focus();
+  }
+}
+btnClassement.addEventListener("click", function () { basculerClassement(!classementOuvert); });
+btnFermerClassement.addEventListener("click", function () { basculerClassement(false); });
+panneauClassement.addEventListener("click", function (e) {
+  if (e.target === panneauClassement) basculerClassement(false);
+});
+
 var TOUCHES = {
   ArrowUp: "haut", ArrowDown: "bas", ArrowLeft: "gauche", ArrowRight: "droite",
   w: "haut", s: "bas", a: "gauche", d: "droite",
   W: "haut", S: "bas", A: "gauche", D: "droite"
 };
 document.addEventListener("keydown", function (e) {
-  if (instructionsOuvertes) {
-    if (e.key === "Escape") basculerInstructions(false);
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+  if (instructionsOuvertes || classementOuvert) {
+    if (e.key === "Escape") { basculerInstructions(false); basculerClassement(false); }
     return;
   }
   var dir = TOUCHES[e.key];
@@ -804,8 +1039,15 @@ setInterval(function () {
   }
 }, 80);
 
-/* Pas de suggestion automatique : les indices sont limités, donc uniquement
-   manuels (bouton 💡), pour ne pas contourner la limite. */
+/* Suggestion automatique après 12 s d'hésitation : mode Facile seulement,
+   où les indices sont illimités. En Normal, les indices sont limités, donc
+   uniquement manuels, pour ne pas contourner la limite. */
+setInterval(function () {
+  var btnIndice = document.getElementById("btn-indice");
+  var suggerer = MODES[mode].indicesIllimites && !enAnimation && !partieFinie &&
+    !instructionsOuvertes && !classementOuvert && Date.now() - dernierCoup > 12000;
+  btnIndice.classList.toggle("suggere", suggerer);
+}, 500);
 
 redimensionner();
 nouvellePartie();
