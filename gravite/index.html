@@ -1,0 +1,1474 @@
+<!DOCTYPE html>
+<html lang="fr-CA">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>Gravité rotative</title>
+<meta name="theme-color" content="#10131c">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    height: 100%;
+    /* Anti-sortie accidentelle : un balayage de jeu (surtout vers la droite)
+       ne doit ni defiler la page ni declencher la navigation du navigateur.
+       touch-action:none + overscroll-behavior:none sur toute la page. */
+    touch-action: none; overscroll-behavior: none;
+  }
+  /* Exception : quand un panneau defilant est ouvert (instructions,
+     classement, fin de partie), on re-autorise le defilement vertical,
+     sinon l'intersection des touch-action bloquerait le panneau. */
+  html.defilement-permis, html.defilement-permis body { touch-action: pan-y; }
+  body {
+    background: #10131c; color: #eef1f8;
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column; align-items: center;
+    min-height: 100dvh; overflow-x: hidden;
+    /* 12 px de marge laterale : le balayage de jeu commence rarement dans
+       la zone extreme du bord, celle du geste retour Android/Chrome.
+       Cout : 8 px de largeur de plateau en moins, a peine visible. */
+    padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom);
+  }
+  header { width: 100%; max-width: 560px; padding: 8px 4px 6px; }
+  .titre-rangee { display: flex; align-items: center; gap: 8px; }
+  h1 { flex: 1 1 auto; min-width: 0; font-size: 1.25rem; letter-spacing: .02em; display: flex; align-items: center; gap: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #btn-info {
+    flex: 0 0 auto; margin-left: auto; width: 44px; height: 44px;
+    border-radius: 50%; border: 1px solid #2c3348;
+    background: #1b2030; color: #fff; font-size: 1.35rem; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; line-height: 1;
+    touch-action: manipulation;
+  }
+  #btn-info[aria-expanded="true"] { background: #ffd166; color: #10131c; border-color: #ffd166; }
+  #btn-plein-ecran {
+    flex: 0 0 auto; margin-left: auto; width: 44px; height: 44px;
+    border-radius: 50%; border: 1px solid #2c3348;
+    background: #1b2030; color: #fff; font-size: 1.25rem; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; line-height: 1;
+    touch-action: manipulation;
+  }
+  #btn-plein-ecran[aria-pressed="true"] { background: #ffd166; color: #10131c; border-color: #ffd166; }
+  /* Ordre en haut a droite du titre : plein ecran, son, info (completement a droite) */
+  #btn-son {
+    flex: 0 0 auto; width: 44px; height: 44px;
+    border-radius: 50%; border: 1px solid #2c3348;
+    background: #1b2030; color: #fff; font-size: 1.15rem; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; line-height: 1;
+    touch-action: manipulation;
+  }
+  /* Conteneur du jeu : c'est lui qui passe en plein ecran. En plein ecran,
+     le geste retour de bord d'Android/Chrome est fortement reduit, ce qui
+     protege les balayages de jeu vers la droite. */
+  #jeu-conteneur {
+    display: flex; flex-direction: column; align-items: center; width: 100%;
+  }
+  #jeu-conteneur:fullscreen {
+    background: #10131c; overflow-y: auto;
+    padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom);
+  }
+  h1 .tourne { display: inline-block; animation: tourne 6s linear infinite; }
+  /* Petit ecran : titre un peu plus petit pour laisser la place aux 3 boutons de 44px */
+  @media (max-width: 430px) { h1 { font-size: 1.02rem; gap: 5px; } .titre-rangee { gap: 6px; } }
+  @keyframes tourne { to { transform: rotate(360deg); } }
+  .stats { display: flex; gap: 8px; margin-top: 8px; }
+  .stat {
+    flex: 1 1 0; min-width: 0; background: #1b2030; border: 1px solid #2c3348;
+    border-radius: 10px; padding: 6px 8px; text-align: center;
+  }
+  .stat .libelle { font-size: .68rem; text-transform: uppercase; letter-spacing: .08em; color: #9aa6c2; }
+  .stat .valeur { font-size: 1.3rem; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+  .stat.alerte .valeur { color: #ff6b6b; }
+  .modes { display: flex; gap: 8px; margin-top: 8px; }
+  .modes .segment { display: flex; flex: 1 1 0; min-width: 0; background: #1b2030; border: 1px solid #2c3348; border-radius: 10px; padding: 3px; gap: 3px; }
+  .modes button.mode {
+    flex: 1 1 0; min-width: 0; min-height: 44px; border: 0; border-radius: 8px;
+    background: transparent; color: #9aa6c2; font-size: .95rem; font-weight: 700; cursor: pointer;
+    touch-action: manipulation; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .modes button.mode[aria-pressed="true"] { background: #ffd166; color: #10131c; }
+  #btn-classement {
+    flex: 0 0 auto; min-width: 52px; min-height: 52px; border-radius: 10px;
+    border: 1px solid #2c3348; background: #1b2030; color: #eef1f8;
+    font-size: 1.3rem; cursor: pointer; touch-action: manipulation;
+  }
+  #plateau-wrap {
+    position: relative; width: min(100%, calc(100dvh - 332px), 560px);
+    min-width: min(100%, 280px); aspect-ratio: 1 / 1; margin: 4px auto 0;
+  }
+  canvas#jeu {
+    display: block; width: 100%; height: 100%;
+    background: #161b29; border: 1px solid #2c3348; border-radius: 14px;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  #message {
+    position: absolute; left: 50%; top: 14%; transform: translateX(-50%);
+    background: rgba(16,19,28,.85); border: 1px solid #ffd166; color: #ffd166;
+    padding: 8px 16px; border-radius: 999px; font-weight: 700; font-size: 1.05rem;
+    opacity: 0; pointer-events: none; transition: opacity .2s ease; max-width: 92%; text-align: center;
+  }
+  #message.visible { opacity: 1; }
+  #fin {
+    position: absolute; inset: 0; display: none; flex-direction: column;
+    align-items: center; justify-content: center; gap: 10px; text-align: center;
+    background: rgba(10,12,20,.78); border-radius: 14px; padding: 20px;
+  }
+  #fin.visible { display: flex; }
+  #fin { overflow-y: auto; justify-content: flex-start; padding-top: 16px; touch-action: pan-y; overscroll-behavior: contain; }
+  #fin h2 { font-size: 1.6rem; }
+  #fin .score-final { font-size: 1.15rem; color: #ffd166; font-weight: 700; }
+  #form-nom { display: none; flex-direction: column; gap: 8px; width: 100%; max-width: 320px; }
+  #form-nom.visible { display: flex; }
+  #form-nom label { font-weight: 700; color: #ffd166; }
+  #champ-nom {
+    min-height: 48px; border-radius: 10px; border: 1px solid #2c3348;
+    background: #10131c; color: #eef1f8; font-size: 1rem; padding: 0 12px; width: 100%;
+  }
+  #btn-enregistrer {
+    min-height: 48px; border-radius: 10px; border: 0; background: #ffd166;
+    color: #10131c; font-size: 1rem; font-weight: 800; cursor: pointer; touch-action: manipulation;
+  }
+  .top10 { width: 100%; max-width: 340px; text-align: left; }
+  .top10 h3 { font-size: 1rem; color: #ffd166; margin-bottom: 6px; text-align: center; }
+  .top10 ol { list-style: none; }
+  .top10 li {
+    display: flex; gap: 8px; align-items: baseline; padding: 4px 8px; border-radius: 8px;
+    font-variant-numeric: tabular-nums;
+  }
+  .top10 li:nth-child(odd) { background: rgba(255,255,255,.05); }
+  .top10 li.moi { background: rgba(255,209,102,.22); outline: 1px solid #ffd166; }
+  .top10 .rang { flex: 0 0 1.6em; color: #9aa6c2; font-weight: 700; }
+  .top10 .nom { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .top10 .pts { font-weight: 800; }
+  .top10 .date { color: #9aa6c2; font-size: .78rem; }
+  .top10 .vide { color: #9aa6c2; text-align: center; padding: 6px; }
+  .controles {
+    width: 100%; max-width: 560px; display: flex; flex-wrap: wrap; align-items: stretch;
+    gap: 8px; padding: 10px 0 4px;
+  }
+  .fleches { display: flex; gap: 8px; flex: 1 1 100%; }
+  button.action {
+    flex: 1 1 0; min-width: 0; min-height: 56px; border-radius: 12px;
+    border: 1px solid #2c3348; background: #1b2030; color: #eef1f8;
+    font-size: 1.5rem; cursor: pointer; touch-action: manipulation;
+  }
+  button.action:active { background: #2a3350; }
+  button.action.indice { outline: 3px solid #ffd166; outline-offset: 1px; }
+  button.action:disabled { opacity: .45; }
+  #btn-indice { font-size: 1.3rem; flex: 1 1 0; display: flex; align-items: center; justify-content: center; gap: 6px; }
+  #indices-restants {
+    font-size: .95rem; font-weight: 800; line-height: 1; min-width: 28px;
+    padding: 5px 7px; border-radius: 999px; background: #ffd166; color: #10131c;
+    font-variant-numeric: tabular-nums;
+  }
+  #btn-indice:disabled { filter: grayscale(1); cursor: not-allowed; }
+  #btn-indice:disabled #indices-restants { background: #9aa6c2; }
+  #btn-indice.gagne { animation: indice-gagne .9s ease; }
+  #btn-indice.suggere { outline: 3px solid #ffd166; outline-offset: 2px; animation: indice-gagne 1.2s ease infinite; }
+  @keyframes indice-gagne {
+    0% { transform: scale(1); }
+    35% { transform: scale(1.12); outline: 3px solid #ffd166; outline-offset: 2px; }
+    100% { transform: scale(1); }
+  }
+  #btn-nouvelle { font-size: 1rem; font-weight: 700; flex: 2 1 0; }
+  #panneau-instructions, #panneau-classement {
+    position: fixed; inset: 0; z-index: 20; display: flex;
+    align-items: flex-start; justify-content: center;
+    background: rgba(6,8,14,.72);
+    padding: calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 12px);
+  }
+  #panneau-instructions[hidden], #panneau-classement[hidden] { display: none; }
+  .instructions-carte {
+    width: 100%; max-width: 520px; max-height: calc(100dvh - 24px); overflow-y: auto;
+    background: #1b2030; border: 1px solid #2c3348; border-radius: 16px;
+    padding: 16px 18px 18px; color: #c6cfe4; font-size: .95rem; line-height: 1.5;
+    -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
+  }
+  .instructions-entete { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .instructions-entete h2 { font-size: 1.2rem; color: #eef1f8; }
+  #btn-fermer-instructions, #btn-fermer-classement {
+    flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%;
+    border: 1px solid #2c3348; background: #10131c; color: #eef1f8;
+    font-size: 1.1rem; cursor: pointer;
+  }
+  .instructions-carte p { margin-top: 10px; }
+  .instructions-carte ul { margin: 8px 0 0 1.15em; }
+  .instructions-carte li { margin-top: 6px; }
+  .instructions-carte strong { color: #eef1f8; }
+  .instructions-carte .top10 { max-width: none; margin-top: 12px; }
+  .instructions-carte .top10 h3 { text-align: left; }
+</style>
+</head>
+<body>
+<div id="jeu-conteneur">
+<header>
+  <div class="titre-rangee">
+    <h1><span class="tourne">🌀</span> Gravité rotative</h1>
+    <button id="btn-plein-ecran" aria-label="Passer en plein écran (recommandé sur mobile)" aria-pressed="false" title="Plein écran">⛶</button>
+    <button id="btn-son" aria-label="Activer ou couper le son" title="Son">🔊</button>
+    <button id="btn-info" aria-label="Afficher les instructions" aria-expanded="false" aria-controls="panneau-instructions">ⓘ</button>
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="libelle">Score</div><div class="valeur" id="score">0</div></div>
+    <div class="stat" id="stat-rotations"><div class="libelle">Rotations</div><div class="valeur" id="rotations">20</div></div>
+    <div class="stat"><div class="libelle">Record</div><div class="valeur" id="record">0</div></div>
+  </div>
+  <div class="modes" role="group" aria-label="Mode de jeu">
+    <div class="segment">
+      <button class="mode" id="mode-facile" aria-pressed="false">😊 Facile</button>
+      <button class="mode" id="mode-normal" aria-pressed="true">🎯 Normal</button>
+    </div>
+    <button id="btn-classement" aria-label="Afficher les classements (top 10 par mode)" aria-expanded="false" aria-controls="panneau-classement">🏆</button>
+  </div>
+</header>
+
+<div id="plateau-wrap">
+  <canvas id="jeu" aria-label="Plateau de jeu. Balaye dans une direction pour changer la gravité."></canvas>
+  <div id="message" role="status"></div>
+  <div id="fin">
+    <h2>Partie terminée</h2>
+    <div class="score-final" id="score-final"></div>
+    <div id="record-final"></div>
+    <form id="form-nom">
+      <label for="champ-nom">🎉 Tu entres dans le top 10! Ton nom :</label>
+      <input id="champ-nom" type="text" maxlength="16" autocomplete="name" enterkeyhint="done" placeholder="Ton nom">
+      <button type="submit" id="btn-enregistrer">Enregistrer mon score</button>
+    </form>
+    <div class="top10" id="top10-fin"></div>
+    <button class="action" id="btn-rejouer" style="flex:0 0 auto;padding:0 22px;font-size:1.05rem;font-weight:700;">🔄 Rejouer</button>
+  </div>
+</div>
+
+<div class="controles">
+  <div class="fleches">
+    <button class="action" data-dir="gauche" aria-label="Gravité vers la gauche">⬅</button>
+    <button class="action" data-dir="haut" aria-label="Gravité vers le haut">⬆</button>
+    <button class="action" data-dir="bas" aria-label="Gravité vers le bas">⬇</button>
+    <button class="action" data-dir="droite" aria-label="Gravité vers la droite">➡</button>
+  </div>
+  <button class="action" id="btn-indice" aria-label="Indice, 3 restants">💡<span id="indices-restants">3</span></button>
+  <button class="action" id="btn-nouvelle">Nouvelle partie</button>
+</div>
+
+</div><!-- /#jeu-conteneur -->
+
+<div id="panneau-instructions" hidden>
+  <div class="instructions-carte" role="dialog" aria-modal="true" aria-labelledby="titre-instructions">
+    <div class="instructions-entete">
+      <h2 id="titre-instructions">ⓘ Comment jouer</h2>
+      <button id="btn-fermer-instructions" aria-label="Fermer les instructions">✕</button>
+    </div>
+    <p><strong>Balaye</strong> sur le plateau pour tourner la gravité : tous les blocs glissent
+    et se compactent dans cette direction. Tu ne déplaces pas les pièces une à une, tu tournes le monde.
+    Prévois les cascades avant de tourner!</p>
+    <ul>
+      <li><strong>Aperçu du coup :</strong> maintiens ton doigt sur le plateau et glisse lentement dans une direction : les blocs fantômes montrent où ils atterriraient, et un groupe qui exploserait est entouré en jaune. Relâche assez loin pour jouer, reviens près du départ ou relâche trop tôt pour annuler sans perdre de rotation. Un balayage rapide joue tout de suite, comme avant.</li>
+      <li>Un groupe de <strong>4 blocs ou plus</strong> de même couleur qui se touchent (haut, bas, gauche, droite) explose. De nouveaux blocs entrent ensuite, ce qui peut créer des <strong>cascades</strong> qui rapportent de plus en plus de points.</li>
+      <li>Chaque coup coûte <strong>1 rotation</strong>. Tu en regagnes une en cascade, et une par groupe de <strong>7 blocs ou plus</strong>. La partie se termine quand il ne reste plus de rotations.</li>
+      <li><strong>Mode Normal</strong> 🎯 : tu as <strong>3 indices</strong> 💡 au départ, et tu en gagnes un à chaque <strong>1 000 points</strong>. L’indice surligne la meilleure direction.</li>
+      <li><strong>Mode Facile</strong> 😊 : mêmes règles, mais les indices sont <strong>illimités</strong>, et le bouton indice se signale si tu hésites plus de 12 secondes.</li>
+      <li>Chaque mode a son propre <strong>top 10</strong> 🏆, gardé dans ton navigateur. Si ton score y entre, on te demande ton nom en fin de partie. Changer de mode démarre une nouvelle partie.</li>
+      <li>À <strong>6 000 points</strong>, une 6e couleur s’ajoute : ça se corse.</li>
+      <li>Si aucun coup ne peut faire exploser un groupe, le plateau se mélange automatiquement.</li>
+      <li>En pleine partie, le <strong>geste retour</strong> du téléphone (balayage depuis le bord) est bloqué une première fois pour éviter de quitter par accident; refais-le dans les 2,5 secondes pour quitter pour vrai.</li>
+      <li>Sur mobile, touche <strong>⛶ plein écran</strong> en haut : le geste retour de bord y est fortement réduit, tes balayages vers la droite restent dans le jeu. Balaye depuis le plateau, pas du bord extrême de l’écran.</li>
+      <li>Après la mise en ligne à l’adresse stable, tu pourras aussi <strong>installer le jeu</strong> sur ton écran d’accueil (menu du navigateur, « Installer l’application ») : en app installée, il n’y a plus la navigation par balayage de Chrome.</li>
+    </ul>
+    <p><strong>Contrôles :</strong> balayage tactile sur le plateau (lent pour l’aperçu, rapide pour jouer
+    tout de suite), boutons flèches sous le plateau, flèches du clavier ou WASD maintenues pour
+    l’aperçu puis relâchées pour jouer, et manette (croix directionnelle ou manche gauche maintenu
+    pour l’aperçu, relâché pour jouer).</p>
+  </div>
+</div>
+
+<div id="panneau-classement" hidden>
+  <div class="instructions-carte" role="dialog" aria-modal="true" aria-labelledby="titre-classement">
+    <div class="instructions-entete">
+      <h2 id="titre-classement">🏆 Top 10</h2>
+      <button id="btn-fermer-classement" aria-label="Fermer les classements">✕</button>
+    </div>
+    <div class="top10" id="top10-facile"></div>
+    <div class="top10" id="top10-normal"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ===== LOGIQUE DEBUT (fonctions pures, testées par script) ===== */
+var TAILLE = 8;            // grille 8 x 8
+var NB_BLOCS = 48;         // 48 blocs, 16 cases vides : les vides permettent les réarrangements
+var GROUPE_MIN = 4;        // taille minimale d'un groupe qui explose
+var INDICES_DEPART = 3;    // indices au début d'une partie en mode Normal
+var POINTS_PAR_INDICE = 1000; // mode Normal : un indice gagné à chaque tranche de 1000 points
+var MODES = {
+  facile: { libelle: "Facile", indicesIllimites: true },
+  normal: { libelle: "Normal", indicesIllimites: false }
+};
+var TOP_MAX = 10;          // on garde les 10 meilleurs scores, par mode
+
+// Un score entre dans le top 10 s'il est positif et soit la liste n'est pas
+// pleine, soit il bat le 10e score (à égalité avec le 10e, on n'entre pas).
+function entreDansTop10(liste, score) {
+  if (!score || score <= 0) return false;
+  if (liste.length < TOP_MAX) return true;
+  return score > liste[TOP_MAX - 1].score;
+}
+
+// Insère une entrée {nom, score, date} dans une copie triée de la liste,
+// coupée à TOP_MAX. Retourne {liste, rang} : rang 1..10, ou -1 si hors top 10.
+function insererTop10(liste, entree) {
+  if (!entreDansTop10(liste, entree.score)) return { liste: liste.slice(), rang: -1 };
+  var copie = liste.slice();
+  var pos = copie.length;
+  for (var i = 0; i < copie.length; i++) {
+    if (entree.score > copie[i].score) { pos = i; break; }
+  }
+  copie.splice(pos, 0, entree);
+  return { liste: copie.slice(0, TOP_MAX), rang: pos + 1 };
+}
+var DIRS = {
+  haut:   { dx: 0, dy: -1, fleche: "⬆", angle: 180 },
+  bas:    { dx: 0, dy: 1,  fleche: "⬇", angle: 0 },
+  gauche: { dx: -1, dy: 0, fleche: "⬅", angle: 90 },
+  droite: { dx: 1, dy: 0,  fleche: "➡", angle: -90 }
+};
+
+function idx(x, y) { return y * TAILLE + x; }
+
+// Glisse tous les blocs d'une grille (valeurs 0 = vide, 1..n = couleur) vers dir.
+// L'ordre relatif des blocs dans chaque ligne/colonne est conservé.
+function glisserGrille(grille, dir) {
+  var d = DIRS[dir], res = new Array(TAILLE * TAILLE).fill(0);
+  for (var ligne = 0; ligne < TAILLE; ligne++) {
+    var valeurs = [];
+    for (var i = 0; i < TAILLE; i++) {
+      var x = d.dx !== 0 ? i : ligne;
+      var y = d.dy !== 0 ? i : ligne;
+      var v = grille[idx(x, y)];
+      if (v !== 0) valeurs.push(v);
+    }
+    // Placement compacté du côté de la gravité
+    for (var j = 0; j < valeurs.length; j++) {
+      var pos = (d.dx === 1 || d.dy === 1) ? (TAILLE - valeurs.length + j) : j;
+      var px = d.dx !== 0 ? pos : ligne;
+      var py = d.dy !== 0 ? pos : ligne;
+      res[idx(px, py)] = valeurs[j];
+    }
+  }
+  return res;
+}
+
+// Groupes de même couleur connectés orthogonalement, taille >= GROUPE_MIN.
+function trouverGroupes(grille) {
+  var vu = new Array(TAILLE * TAILLE).fill(false), groupes = [];
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    var v = grille[idx(x, y)];
+    if (v === 0 || vu[idx(x, y)]) continue;
+    var pile = [[x, y]], cellules = [];
+    vu[idx(x, y)] = true;
+    while (pile.length) {
+      var c = pile.pop(); cellules.push(c);
+      var voisins = [[c[0]+1,c[1]],[c[0]-1,c[1]],[c[0],c[1]+1],[c[0],c[1]-1]];
+      for (var k = 0; k < 4; k++) {
+        var nx = voisins[k][0], ny = voisins[k][1];
+        if (nx < 0 || ny < 0 || nx >= TAILLE || ny >= TAILLE) continue;
+        if (vu[idx(nx, ny)] || grille[idx(nx, ny)] !== v) continue;
+        vu[idx(nx, ny)] = true; pile.push([nx, ny]);
+      }
+    }
+    if (cellules.length >= GROUPE_MIN) groupes.push({ couleur: v, cellules: cellules });
+  }
+  return groupes;
+}
+
+// Nombre de blocs qui exploseraient si on tournait la gravité vers dir.
+function simulerCoup(grille, dir) {
+  var apres = glisserGrille(grille, dir);
+  var groupes = trouverGroupes(apres);
+  var total = 0;
+  for (var i = 0; i < groupes.length; i++) total += groupes[i].cellules.length;
+  return { grille: apres, groupes: groupes, total: total };
+}
+
+function meilleurCoup(grille) {
+  var meilleur = null;
+  for (var dir in DIRS) {
+    var s = simulerCoup(grille, dir);
+    if (!meilleur || s.total > meilleur.total) meilleur = { dir: dir, total: s.total };
+  }
+  return meilleur;
+}
+
+// Aperçu fidèle d'un coup : même glissement/compactage que le vrai coup
+// (glisserGrille), plus les cellules des groupes de 4+ qui se formeraient.
+// Fonction pure : ne modifie pas la grille d'origine.
+function calculerApercu(grille, dir) {
+  var sim = simulerCoup(grille, dir);
+  var cellulesGroupe = [];
+  sim.groupes.forEach(function (g) {
+    g.cellules.forEach(function (c) { cellulesGroupe.push(c); });
+  });
+  return { dir: dir, grille: sim.grille, groupes: sim.groupes,
+           cellulesGroupe: cellulesGroupe, total: sim.total };
+}
+
+// Seuils du geste tactile d'aperçu (pixels, ms).
+var SEUIL_APERCU_PX = 14;        // glisser lent : l'aperçu apparaît
+var SEUIL_COUP_PX = 48;          // relâcher au-delà joue; en deçà, annulation
+var SEUIL_RAPIDE_PX = 56;        // balayage rapide : coup immédiat pendant le geste
+var DUREE_RAPIDE_MS = 170;       // ...si ce déplacement arrive dans ce délai
+
+// Décision pure pour un geste en cours, dx/dy depuis le point de départ.
+// Retourne {dir, etat} : "rien" (trop près du départ : pas d'aperçu, relâcher
+// annule), "apercu" (fantômes affichés; pret=true si relâcher jouerait),
+// "immediat" (balayage rapide : jouer tout de suite, sans attendre le relâchement).
+function decisionGeste(dx, dy, dureeMs) {
+  var distance = Math.max(Math.abs(dx), Math.abs(dy));
+  var dir = Math.abs(dx) >= Math.abs(dy)
+    ? (dx > 0 ? "droite" : "gauche")
+    : (dy > 0 ? "bas" : "haut");
+  if (distance < SEUIL_APERCU_PX) return { dir: null, etat: "rien", pret: false, distance: distance };
+  if (distance >= SEUIL_RAPIDE_PX && dureeMs <= DUREE_RAPIDE_MS)
+    return { dir: dir, etat: "immediat", pret: true, distance: distance };
+  return { dir: dir, etat: "apercu", pret: distance >= SEUIL_COUP_PX, distance: distance };
+}
+
+// Points d'une étape d'explosion : taille, bonus gros groupe, multiplicateur de cascade.
+function pointsEtape(groupes, cascade) {
+  var pts = 0;
+  for (var i = 0; i < groupes.length; i++) {
+    var n = groupes[i].cellules.length;
+    pts += n * 10 + Math.max(0, n - GROUPE_MIN) * 20;
+  }
+  return pts * cascade;
+}
+
+// Indices gagnés quand le score passe de ancienScore à nouveauScore :
+// un par tranche de POINTS_PAR_INDICE franchie, jamais en double pour la même tranche.
+function indicesGagnes(ancienScore, nouveauScore) {
+  return Math.max(0,
+    Math.floor(nouveauScore / POINTS_PAR_INDICE) -
+    Math.floor(ancienScore / POINTS_PAR_INDICE));
+}
+
+// Rotations regagnées : seulement en cascade (+1) ou gros groupe de 7+ (+1 chacun).
+// (1 par groupe rendait la partie pratiquement sans fin en simulation.)
+function rotationsGagnees(groupes, cascade) {
+  var r = 0;
+  if (cascade >= 2) r += 1;
+  for (var i = 0; i < groupes.length; i++) if (groupes[i].cellules.length >= 7) r += 1;
+  return r;
+}
+
+// Nouvelle grille : NB_BLOCS blocs répartis au hasard (vides éparpillés),
+// aucun groupe déjà formé, et au moins un coup qui fait exploser quelque chose.
+function nouvelleGrille(nbCouleurs, rng) {
+  rng = rng || Math.random;
+  for (var essai = 0; essai < 500; essai++) {
+    var positions = [];
+    for (var i = 0; i < TAILLE * TAILLE; i++) positions.push(i);
+    for (var j = positions.length - 1; j > 0; j--) {
+      var k = Math.floor(rng() * (j + 1)), t = positions[j];
+      positions[j] = positions[k]; positions[k] = t;
+    }
+    var grille = new Array(TAILLE * TAILLE).fill(0);
+    for (var b = 0; b < NB_BLOCS; b++) {
+      grille[positions[b]] = 1 + Math.floor(rng() * nbCouleurs);
+    }
+    if (trouverGroupes(grille).length > 0) continue;
+    if (meilleurCoup(grille).total === 0) continue;
+    return grille;
+  }
+  return grille; // pratiquement impossible; grille du dernier essai
+}
+
+// Choisit les cases vides où de nouveaux blocs entrent, du côté opposé à la gravité,
+// avec un peu de hasard pour ne pas remplir toujours les mêmes lignes.
+function casesEntree(grille, dir, nombre, rng) {
+  rng = rng || Math.random;
+  var d = DIRS[dir], vides = [];
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    if (grille[idx(x, y)] !== 0) continue;
+    // Distance au bord opposé à la gravité (0 = collé au bord d'entrée)
+    var dist = d.dy === 1 ? y : d.dy === -1 ? (TAILLE - 1 - y)
+             : d.dx === 1 ? x : (TAILLE - 1 - x);
+    vides.push({ x: x, y: y, cle: dist + rng() * 2.5 });
+  }
+  vides.sort(function (a, b) { return a.cle - b.cle; });
+  return vides.slice(0, nombre);
+}
+// Decision quand le geste retour du navigateur (balayage depuis le bord)
+// ou le bouton retour declenche un popstate. Fonction pure, testee par script.
+// etat : {panneauOuvert, partieEnCours}; dernierBloque : horodatage du dernier
+// retour bloque (0 si aucun). Retourne "fermer-panneau", "quitter" ou "bloquer".
+// Regle : panneau ouvert -> on le ferme; pas de partie en cours -> on laisse
+// partir; partie en cours -> premier retour bloque avec message, deuxieme
+// retour en moins de 2,5 s -> on laisse partir (jamais piege).
+var DELAI_DOUBLE_RETOUR = 2500;
+function decisionRetour(etat, maintenant, dernierBloque) {
+  if (etat.panneauOuvert) return "fermer-panneau";
+  if (!etat.partieEnCours) return "quitter";
+  if (dernierBloque && maintenant - dernierBloque < DELAI_DOUBLE_RETOUR) return "quitter";
+  return "bloquer";
+}
+
+// Un balayage qui commence dans les 24 premiers pixels du bord gauche ou
+// droit est dans la zone du geste retour Android/Chrome : on l'ignore
+// proprement (pas de coup joue) et on eduque le geste. Fonction pure.
+var MARGE_BORD_PX = 24;
+function estBalayageDeBord(x, largeurEcran) {
+  return x < MARGE_BORD_PX || x > largeurEcran - MARGE_BORD_PX;
+}
+
+/* ===== LOGIQUE FIN ===== */
+
+/* ===== Présentation ===== */
+var COULEURS = [
+  null,
+  { fond: "#e74c3c", clair: "#ff8a7a", symbole: "●" },
+  { fond: "#3498db", clair: "#7ac2f0", symbole: "▲" },
+  { fond: "#2ecc71", clair: "#7ce8a8", symbole: "■" },
+  { fond: "#f1c40f", clair: "#ffe27a", symbole: "◆" },
+  { fond: "#9b59b6", clair: "#cf9ae8", symbole: "★" },
+  { fond: "#e67e22", clair: "#ffb37a", symbole: "✚" }
+];
+var ROTATIONS_DEPART = 20;
+var SEUIL_6E_COULEUR = 6000;
+
+var canvas = document.getElementById("jeu");
+var ctx = canvas.getContext("2d");
+var blocs = [];            // {id, couleur, gx, gy, x, y, echelle, flash}
+var particules = [];
+var textesFlottants = [];
+var prochainId = 1;
+var score = 0, rotations = ROTATIONS_DEPART, nbCouleurs = 5;
+var mode = localStorage.getItem("gravite_mode") === "facile" ? "facile" : "normal";
+var indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
+var gravite = "bas";
+var enAnimation = false, partieFinie = false, instructionsOuvertes = false, classementOuvert = false;
+var apercu = null; // {dir, grille, groupes, cellulesGroupe, total, pret, source} ou null
+// Jeton de génération : chaque nouvelle partie l'incrémente. Les chaînes
+// d'animation asynchrones (coup, cascade, intro) capturent la génération au
+// départ et s'arrêtent sans rien muter si elle a changé entre-temps. Sans ça,
+// taper Nouvelle partie ou changer de mode pendant une cascade laissait la
+// vieille chaîne continuer sur la nouvelle partie (blocs en trop, score et
+// rotations pollués, mélange qui pouvait planter et bloquer le jeu).
+var generationPartie = 0;
+function generationValide(gen) { return gen === undefined || gen === generationPartie; }
+// Aperçus maintenus par source, déclarés ici pour pouvoir les invalider dès
+// qu'un coup part par un autre contrôle ou qu'une nouvelle partie commence :
+// sinon relâcher le premier contrôle jouait un coup supplémentaire.
+var toucheDepart = null;    // geste tactile en cours sur le plateau
+var toucheClavier = null;   // {cle, dir} pendant un aperçu clavier
+var manetteApercuDir = null; // direction maintenue à la manette
+function invaliderApercusMaintenus() {
+  toucheDepart = null;
+  toucheClavier = null;
+  manetteApercuDir = null;
+  apercu = null;
+}
+var scoreEnAttente = null; // score de fin de partie qui attend un nom pour le top 10
+
+function lireTop10(m) {
+  try {
+    var brut = JSON.parse(localStorage.getItem("gravite_top10_" + m) || "[]");
+    if (!Array.isArray(brut)) return [];
+    return brut.filter(function (e) {
+      return e && typeof e.score === "number" && e.score > 0;
+    }).slice(0, TOP_MAX);
+  } catch (e) { return []; }
+}
+function ecrireTop10(m, liste) {
+  try { localStorage.setItem("gravite_top10_" + m, JSON.stringify(liste)); } catch (e) {}
+}
+var top10 = { facile: lireTop10("facile"), normal: lireTop10("normal") };
+// Record par mode; l'ancien record unique (avant les modes) devient celui du Normal.
+var records = {
+  facile: parseInt(localStorage.getItem("gravite_record_facile") || "0", 10) || 0,
+  normal: parseInt(localStorage.getItem("gravite_record_normal") ||
+    localStorage.getItem("gravite_record") || "0", 10) || 0
+};
+var record = records[mode];
+var sonActif = localStorage.getItem("gravite_son") !== "0";
+var dernierCoup = Date.now();
+
+function grilleActuelle() {
+  var g = new Array(TAILLE * TAILLE).fill(0);
+  blocs.forEach(function (b) { g[idx(b.gx, b.gy)] = b.couleur; });
+  return g;
+}
+
+function majStats() {
+  document.getElementById("score").textContent = score;
+  document.getElementById("rotations").textContent = rotations;
+  document.getElementById("record").textContent = Math.max(record, score);
+  document.getElementById("stat-rotations").classList.toggle("alerte", rotations <= 3 && !partieFinie);
+  var illimites = MODES[mode].indicesIllimites;
+  document.getElementById("indices-restants").textContent = illimites ? "∞" : indices;
+  var btnIndice = document.getElementById("btn-indice");
+  btnIndice.disabled = partieFinie || (!illimites && indices <= 0);
+  btnIndice.setAttribute("aria-label", illimites
+    ? "Indice illimité, mode Facile"
+    : indices > 0
+      ? "Indice, " + indices + (indices === 1 ? " restant" : " restants")
+      : "Aucun indice restant, gagne-en un à chaque 1000 points");
+}
+
+function afficherTop10(element, m, rangSurligne) {
+  element.textContent = "";
+  var titre = document.createElement("h3");
+  titre.textContent = "🏆 Top 10 — " + MODES[m].libelle;
+  element.appendChild(titre);
+  var liste = top10[m];
+  if (liste.length === 0) {
+    var vide = document.createElement("div");
+    vide.className = "vide";
+    vide.textContent = "Aucun score pour l'instant. À toi de jouer!";
+    element.appendChild(vide);
+    return;
+  }
+  var ol = document.createElement("ol");
+  liste.forEach(function (e, i) {
+    var li = document.createElement("li");
+    if (rangSurligne === i + 1) li.className = "moi";
+    var rang = document.createElement("span"); rang.className = "rang";
+    rang.textContent = (i + 1) + ".";
+    var nom = document.createElement("span"); nom.className = "nom";
+    nom.textContent = e.nom || "Joueur";
+    var date = document.createElement("span"); date.className = "date";
+    if (e.date) {
+      var d = new Date(e.date);
+      if (!isNaN(d)) date.textContent = d.toLocaleDateString("fr-CA",
+        { day: "numeric", month: "short" });
+    }
+    var pts = document.createElement("span"); pts.className = "pts";
+    pts.textContent = e.score;
+    li.appendChild(rang); li.appendChild(nom); li.appendChild(date); li.appendChild(pts);
+    ol.appendChild(li);
+  });
+  element.appendChild(ol);
+}
+
+var minuteurMessage = null;
+function afficherMessage(texte) {
+  var el = document.getElementById("message");
+  el.textContent = texte;
+  el.classList.add("visible");
+  clearTimeout(minuteurMessage);
+  minuteurMessage = setTimeout(function () { el.classList.remove("visible"); }, 1600);
+}
+
+/* --- Son rétro Web Audio, aucune musique --- */
+var audioCtx = null;
+function bip(frequence, duree, type, volume, glisserVers) {
+  if (!sonActif) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    if (audioCtx.state === "suspended") audioCtx.resume();
+    var t = audioCtx.currentTime;
+    var osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+    osc.type = type || "square";
+    osc.frequency.setValueAtTime(frequence, t);
+    if (glisserVers) osc.frequency.exponentialRampToValueAtTime(glisserVers, t + duree);
+    gain.gain.setValueAtTime(volume || 0.05, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duree);
+    osc.connect(gain); gain.connect(audioCtx.destination);
+    osc.start(t); osc.stop(t + duree);
+  } catch (e) { /* pas de son, pas de drame */ }
+}
+function sonGlissement() { bip(220, 0.16, "sine", 0.045, 90); }
+function sonExplosion(cascade, taille) {
+  var base = 440 * Math.pow(1.122, cascade - 1);
+  bip(base, 0.12, "square", 0.05, base * 2);
+  setTimeout(function () { bip(base * 1.5, 0.14, "square", 0.045, base * 3); }, 60);
+  if (taille >= 8) setTimeout(function () { bip(base * 2, 0.2, "triangle", 0.06, base * 4); }, 130);
+}
+function sonFin() { [392, 330, 262, 196].forEach(function (f, i) {
+  setTimeout(function () { bip(f, 0.22, "triangle", 0.06); }, i * 170); }); }
+
+/* --- Rendu (positions en unités de case, indépendant du taux de rafraîchissement) --- */
+function redimensionner() {
+  var rect = canvas.getBoundingClientRect();
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(rect.width * dpr);
+  canvas.height = Math.round(rect.height * dpr);
+}
+window.addEventListener("resize", redimensionner);
+
+function dessiner() {
+  var taillePx = canvas.width;
+  var casePx = taillePx / TAILLE;
+  ctx.clearRect(0, 0, taillePx, taillePx);
+  // Cases vides
+  ctx.fillStyle = "rgba(255,255,255,0.045)";
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    arrondi(x * casePx + 3, y * casePx + 3, casePx - 6, casePx - 6, casePx * 0.18);
+    ctx.fill();
+  }
+  blocs.forEach(function (b) {
+    var c = COULEURS[b.couleur];
+    ctx.globalAlpha = apercu ? 0.3 : 1; // vrais blocs en retrait pendant l'aperçu
+    var marge = casePx * 0.07;
+    var taille = (casePx - marge * 2) * b.echelle;
+    var px = b.x * casePx + (casePx - taille) / 2;
+    var py = b.y * casePx + (casePx - taille) / 2;
+    ctx.save();
+    if (b.flash > 0) { ctx.shadowColor = "#ffffff"; ctx.shadowBlur = casePx * 0.35 * b.flash; }
+    var degrade = ctx.createLinearGradient(px, py, px, py + taille);
+    degrade.addColorStop(0, b.flash > 0.4 ? "#ffffff" : c.clair);
+    degrade.addColorStop(1, c.fond);
+    ctx.fillStyle = degrade;
+    arrondi(px, py, taille, taille, taille * 0.22);
+    ctx.fill();
+    ctx.restore();
+    ctx.fillStyle = "rgba(255,255,255,0.85)";
+    ctx.font = "700 " + Math.round(taille * 0.42) + "px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(c.symbole, b.x * casePx + casePx / 2, b.y * casePx + casePx / 2 + 1);
+    ctx.globalAlpha = 1;
+  });
+  dessinerApercu(casePx);
+  particules.forEach(function (p) {
+    ctx.globalAlpha = Math.max(0, p.vie);
+    ctx.fillStyle = p.couleur;
+    ctx.beginPath();
+    ctx.arc(p.x * casePx, p.y * casePx, casePx * 0.09 * p.vie + 1, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.globalAlpha = 1;
+  textesFlottants.forEach(function (t) {
+    ctx.globalAlpha = Math.max(0, t.vie);
+    ctx.fillStyle = "#ffd166";
+    ctx.font = "800 " + Math.round(casePx * 0.5) + "px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(t.texte, t.x * casePx, t.y * casePx);
+  });
+  ctx.globalAlpha = 1;
+}
+// Fantômes de l'aperçu : blocs semi-transparents aux positions d'atterrissage
+// exactes du coup envisagé. Les cellules d'un groupe de 4+ qui se formerait
+// sont entourées en jaune pulsant (temps réel, indépendant du taux de
+// rafraîchissement). Plus opaque quand relâcher jouerait le coup (pret).
+function dessinerApercu(casePx) {
+  if (!apercu) return;
+  var enGroupe = {};
+  apercu.cellulesGroupe.forEach(function (c) { enGroupe[idx(c[0], c[1])] = true; });
+  var pulsation = 0.72 + 0.28 * Math.sin(performance.now() / 140);
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    var v = apercu.grille[idx(x, y)];
+    if (v === 0) continue;
+    var c = COULEURS[v];
+    var marge = casePx * 0.07;
+    var taille = casePx - marge * 2;
+    var px = x * casePx + marge, py = y * casePx + marge;
+    var groupe = !!enGroupe[idx(x, y)];
+    ctx.save();
+    ctx.globalAlpha = groupe ? 0.95 : (apercu.pret ? 0.82 : 0.58);
+    ctx.fillStyle = c.fond;
+    arrondi(px, py, taille, taille, taille * 0.22);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    if (groupe) {
+      ctx.strokeStyle = "rgba(255,209,102," + pulsation.toFixed(3) + ")";
+      ctx.lineWidth = Math.max(3, casePx * 0.09);
+      ctx.shadowColor = "#ffd166";
+      ctx.shadowBlur = casePx * 0.22 * pulsation;
+    } else {
+      ctx.strokeStyle = apercu.pret ? "rgba(255,255,255,0.9)" : "rgba(255,255,255,0.55)";
+      ctx.lineWidth = Math.max(1.5, casePx * 0.035);
+      ctx.setLineDash([casePx * 0.14, casePx * 0.1]);
+    }
+    arrondi(px, py, taille, taille, taille * 0.22);
+    ctx.stroke();
+    ctx.restore();
+    ctx.fillStyle = "rgba(255,255,255,0.9)";
+    ctx.font = "700 " + Math.round(taille * 0.42) + "px system-ui, sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(c.symbole, x * casePx + casePx / 2, y * casePx + casePx / 2 + 1);
+  }
+}
+function arrondi(x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+var dernierRendu = performance.now();
+function boucleRendu(maintenant) {
+  var dt = Math.min(0.05, (maintenant - dernierRendu) / 1000);
+  dernierRendu = maintenant;
+  particules = particules.filter(function (p) {
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 6 * dt; p.vie -= dt * 1.6;
+    return p.vie > 0;
+  });
+  textesFlottants = textesFlottants.filter(function (t) {
+    t.y -= dt * 0.9; t.vie -= dt * 0.8;
+    return t.vie > 0;
+  });
+  dessiner();
+  requestAnimationFrame(boucleRendu);
+}
+
+/* --- Animation par interpolation temporelle (ms), pas par image ---
+   Si gen est fourni et qu'une nouvelle partie a commencé entre-temps,
+   l'animation se résout tout de suite sans appeler etape : la vieille
+   chaîne ne touche plus à rien, et ses étapes suivantes voient le jeton
+   périmé et s'arrêtent. */
+function animer(duree, etape, gen) {
+  return new Promise(function (resolve) {
+    if (!generationValide(gen)) { resolve(); return; }
+    var debut = performance.now();
+    function pas(maintenant) {
+      if (!generationValide(gen)) { resolve(); return; }
+      var p = Math.min(1, (maintenant - debut) / duree);
+      etape(p);
+      if (p < 1) requestAnimationFrame(pas); else resolve();
+    }
+    requestAnimationFrame(pas);
+  });
+}
+function adoucir(p) { return 1 - Math.pow(1 - p, 3); }
+
+// Assigne les positions cibles après glissement vers dir, puis anime.
+function glisserBlocs(dir, gen) {
+  if (!generationValide(gen)) return Promise.resolve();
+  var d = DIRS[dir];
+  for (var ligne = 0; ligne < TAILLE; ligne++) {
+    var dansLigne = blocs.filter(function (b) {
+      return d.dx !== 0 ? b.gy === ligne : b.gx === ligne;
+    }).sort(function (a, b) { return d.dx !== 0 ? a.gx - b.gx : a.gy - b.gy; });
+    dansLigne.forEach(function (b, j) {
+      var pos = (d.dx === 1 || d.dy === 1) ? (TAILLE - dansLigne.length + j) : j;
+      if (d.dx !== 0) b.gx = pos; else b.gy = pos;
+    });
+  }
+  var departs = blocs.map(function (b) { return { b: b, x: b.x, y: b.y }; });
+  return animer(240, function (p) {
+    var e = adoucir(p);
+    departs.forEach(function (dep) {
+      dep.b.x = dep.x + (dep.b.gx - dep.x) * e;
+      dep.b.y = dep.y + (dep.b.gy - dep.y) * e;
+    });
+  }, gen);
+}
+
+function exploser(groupes, cascade, gen) {
+  if (!generationValide(gen)) return Promise.resolve(0);
+  var cellules = [];
+  groupes.forEach(function (g) { cellules = cellules.concat(g.cellules); });
+  var aExploser = blocs.filter(function (b) {
+    return cellules.some(function (c) { return c[0] === b.gx && c[1] === b.gy; });
+  });
+  // Flash d'avertissement : on voit le groupe qui va exploser
+  return animer(300, function (p) {
+    var f = Math.sin(p * Math.PI);
+    aExploser.forEach(function (b) { b.flash = f; b.echelle = 1 + f * 0.12; });
+  }, gen).then(function () {
+    if (!generationValide(gen)) return 0; // partie remplacée pendant le flash
+    sonExplosion(cascade, cellules.length);
+    aExploser.forEach(function (b) {
+      for (var i = 0; i < 7; i++) {
+        particules.push({
+          x: b.gx + 0.5, y: b.gy + 0.5,
+          vx: (Math.random() - 0.5) * 5, vy: (Math.random() - 0.5) * 5 - 1.5,
+          vie: 0.7 + Math.random() * 0.4, couleur: COULEURS[b.couleur].clair
+        });
+      }
+    });
+    var cx = 0, cy = 0;
+    cellules.forEach(function (c) { cx += c[0] + 0.5; cy += c[1] + 0.5; });
+    var pts = pointsEtape(groupes, cascade);
+    textesFlottants.push({
+      x: cx / cellules.length, y: cy / cellules.length,
+      texte: "+" + pts + (cascade > 1 ? "  cascade ×" + cascade : ""), vie: 1.1
+    });
+    blocs = blocs.filter(function (b) { return aExploser.indexOf(b) === -1; });
+    return cellules.length;
+  });
+}
+
+function faireEntrer(nombre, dir, gen) {
+  if (!generationValide(gen)) return Promise.resolve();
+  var d = DIRS[dir];
+  var cases = casesEntree(grilleActuelle(), dir, nombre);
+  var nouveaux = cases.map(function (c, i) {
+    var b = {
+      id: prochainId++, couleur: 1 + Math.floor(Math.random() * nbCouleurs),
+      gx: c.x, gy: c.y,
+      x: c.x - d.dx * (2 + i * 0.35), y: c.y - d.dy * (2 + i * 0.35),
+      echelle: 1, flash: 0
+    };
+    blocs.push(b);
+    return { b: b, x: b.x, y: b.y };
+  });
+  return animer(300, function (p) {
+    var e = adoucir(p);
+    nouveaux.forEach(function (dep) {
+      dep.b.x = dep.x + (dep.b.gx - dep.x) * e;
+      dep.b.y = dep.y + (dep.b.gy - dep.y) * e;
+    });
+  }, gen);
+}
+
+function melanger(gen) {
+  if (!generationValide(gen)) return Promise.resolve();
+  afficherMessage("🔀 Aucun coup possible : mélange!");
+  bip(330, 0.18, "triangle", 0.05, 660);
+  var grille = nouvelleGrille(nbCouleurs);
+  var cibles = [];
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    if (grille[idx(x, y)] !== 0) cibles.push({ x: x, y: y, couleur: grille[idx(x, y)] });
+  }
+  // Réassigne couleurs et positions aux blocs existants (même nombre)
+  blocs.forEach(function (b, i) {
+    b.gx = cibles[i].x; b.gy = cibles[i].y; b.couleur = cibles[i].couleur;
+  });
+  var departs = blocs.map(function (b) { return { b: b, x: b.x, y: b.y }; });
+  return animer(450, function (p) {
+    var e = adoucir(p);
+    departs.forEach(function (dep) {
+      dep.b.x = dep.x + (dep.b.gx - dep.x) * e;
+      dep.b.y = dep.y + (dep.b.gy - dep.y) * e;
+      dep.b.echelle = 1 - Math.sin(p * Math.PI) * 0.25;
+    });
+  }, gen).then(function () {
+    if (generationValide(gen)) blocs.forEach(function (b) { b.echelle = 1; });
+  });
+}
+
+function terminerPartie() {
+  partieFinie = true;
+  majDefilementPermis();
+  sonFin();
+  if (score > record) {
+    record = score;
+    records[mode] = score;
+    localStorage.setItem("gravite_record_" + mode, String(record));
+    document.getElementById("record-final").textContent = "🏆 Nouveau record " + MODES[mode].libelle + "!";
+  } else {
+    document.getElementById("record-final").textContent =
+      "Record " + MODES[mode].libelle + " : " + record;
+  }
+  document.getElementById("score-final").textContent =
+    "Score : " + score + " (" + MODES[mode].libelle + ")";
+  var formNom = document.getElementById("form-nom");
+  if (entreDansTop10(top10[mode], score)) {
+    scoreEnAttente = score;
+    var champ = document.getElementById("champ-nom");
+    champ.value = localStorage.getItem("gravite_nom") || "";
+    formNom.classList.add("visible");
+    afficherTop10(document.getElementById("top10-fin"), mode, 0);
+    var genFin = generationPartie;
+    setTimeout(function () {
+      if (generationValide(genFin)) { champ.focus(); champ.select(); }
+    }, 350);
+  } else {
+    scoreEnAttente = null;
+    formNom.classList.remove("visible");
+    afficherTop10(document.getElementById("top10-fin"), mode, 0);
+  }
+  document.getElementById("fin").classList.add("visible");
+  majStats();
+}
+
+document.getElementById("form-nom").addEventListener("submit", function (e) {
+  e.preventDefault();
+  if (scoreEnAttente === null) return;
+  var nom = document.getElementById("champ-nom").value.trim().slice(0, 16) || "Joueur";
+  localStorage.setItem("gravite_nom", nom);
+  var resultat = insererTop10(top10[mode],
+    { nom: nom, score: scoreEnAttente, date: new Date().toISOString() });
+  top10[mode] = resultat.liste;
+  ecrireTop10(mode, top10[mode]);
+  scoreEnAttente = null;
+  document.getElementById("form-nom").classList.remove("visible");
+  afficherTop10(document.getElementById("top10-fin"), mode, resultat.rang);
+  bip(1046, 0.15, "triangle", 0.06, 1568);
+});
+
+function peutJouer() {
+  return !enAnimation && !partieFinie && !instructionsOuvertes && !classementOuvert;
+}
+function montrerApercu(dir, pret, source) {
+  if (!peutJouer()) { apercu = null; return; }
+  var a = calculerApercu(grilleActuelle(), dir);
+  a.pret = !!pret;
+  a.source = source || "tactile";
+  apercu = a;
+}
+function effacerApercu(source) {
+  if (!source || (apercu && apercu.source === source)) apercu = null;
+}
+
+function jouerCoup(dir) {
+  if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert) return Promise.resolve();
+  // Coup accepté : tout aperçu maintenu par un autre contrôle est invalidé,
+  // pour que son relâchement ne joue pas un coup supplémentaire.
+  invaliderApercusMaintenus();
+  var gen = generationPartie;
+  enAnimation = true;
+  dernierCoup = Date.now();
+  if (typeof armerGardeHistorique === "function") armerGardeHistorique();
+  document.getElementById("btn-indice").classList.remove("suggere");
+  document.querySelectorAll("button.action[data-dir]").forEach(function (b) {
+    b.classList.remove("indice");
+  });
+  gravite = dir;
+  rotations--;
+  majStats();
+  sonGlissement();
+  var cascade = 0;
+  function etapeExplosion() {
+    if (!generationValide(gen)) return Promise.resolve(); // partie remplacée
+    var groupes = trouverGroupes(grilleActuelle());
+    if (groupes.length === 0) return Promise.resolve();
+    cascade++;
+    var pts = pointsEtape(groupes, cascade);
+    var ancienScore = score;
+    score += pts;
+    rotations += rotationsGagnees(groupes, cascade);
+    var gainsIndices = MODES[mode].indicesIllimites ? 0 : indicesGagnes(ancienScore, score);
+    if (gainsIndices > 0) {
+      indices += gainsIndices;
+      var btnIndice = document.getElementById("btn-indice");
+      btnIndice.classList.remove("gagne");
+      void btnIndice.offsetWidth; // relance l'animation si deux gains se suivent
+      btnIndice.classList.add("gagne");
+      setTimeout(function () { btnIndice.classList.remove("gagne"); }, 950);
+    }
+    var sixiemeCouleur = false;
+    if (nbCouleurs === 5 && score >= SEUIL_6E_COULEUR) {
+      nbCouleurs = 6;
+      sixiemeCouleur = true;
+    }
+    if (sixiemeCouleur && gainsIndices > 0) {
+      afficherMessage("⭐ 6e couleur! 💡 +" + gainsIndices + (gainsIndices === 1 ? " indice!" : " indices!"));
+    } else if (sixiemeCouleur) {
+      afficherMessage("⭐ 6e couleur débloquée!");
+    } else if (gainsIndices > 0) {
+      afficherMessage("💡 +" + gainsIndices + (gainsIndices === 1 ? " indice!" : " indices!"));
+    }
+    majStats();
+    return exploser(groupes, cascade, gen).then(function (nbExploses) {
+      if (!generationValide(gen)) return;
+      return glisserBlocs(dir, gen).then(function () {
+        if (!generationValide(gen)) return;
+        return faireEntrer(nbExploses, dir, gen);
+      });
+    }).then(etapeExplosion);
+  }
+  return glisserBlocs(dir, gen)
+    .then(etapeExplosion)
+    .then(function () {
+      if (!generationValide(gen)) return;
+      if (meilleurCoup(grilleActuelle()).total === 0) return melanger(gen);
+    })
+    .then(function () {
+      if (!generationValide(gen)) return; // ne pas débloquer la nouvelle partie
+      enAnimation = false;
+      majStats();
+      if (rotations <= 0) terminerPartie();
+    });
+}
+
+function nouvellePartie() {
+  // Nouvelle génération : toute chaîne de l'ancienne partie devient périmée
+  // et s'arrête sans muter, même si elle était en pleine cascade. Le tap
+  // n'est jamais bloqué, la nouvelle partie démarre tout de suite.
+  generationPartie++;
+  var gen = generationPartie;
+  invaliderApercusMaintenus();
+  score = 0; rotations = ROTATIONS_DEPART; nbCouleurs = 5;
+  indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
+  record = records[mode];
+  gravite = "bas"; partieFinie = false; enAnimation = false; scoreEnAttente = null;
+  majDefilementPermis();
+  particules = []; textesFlottants = [];
+  document.getElementById("fin").classList.remove("visible");
+  document.getElementById("form-nom").classList.remove("visible");
+  document.getElementById("btn-indice").classList.remove("suggere");
+  dernierCoup = Date.now();
+  var grille = nouvelleGrille(nbCouleurs);
+  blocs = [];
+  for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
+    var v = grille[idx(x, y)];
+    if (v !== 0) blocs.push({
+      id: prochainId++, couleur: v, gx: x, gy: y, x: x, y: y - TAILLE, echelle: 1, flash: 0
+    });
+  }
+  majStats();
+  // Les blocs tombent en place au départ
+  enAnimation = true;
+  var departs = blocs.map(function (b) { return { b: b, y: b.y }; });
+  animer(550, function (p) {
+    var e = adoucir(p);
+    departs.forEach(function (dep) { dep.b.y = dep.y + (dep.b.gy - dep.y) * e; });
+  }, gen).then(function () {
+    if (!generationValide(gen)) return; // une partie plus récente a pris le relais
+    enAnimation = false; dernierCoup = Date.now();
+  });
+}
+
+/* --- Contrôles : balayage tactile d'abord, avec aperçu du coup ---
+   Glisser lentement : dès 14 px, les fantômes montrent l'atterrissage dans
+   la direction dominante (groupe de 4+ entouré en jaune); relâcher à 48 px
+   ou plus joue, revenir près du départ ou relâcher avant annule sans
+   consommer de rotation. Balayage rapide (56 px en 170 ms ou moins) : coup
+   immédiat pendant le geste, comme avant, sans attendre le relâchement.
+   toucheDepart est déclaré avec l'état du jeu, plus haut. */
+canvas.addEventListener("pointerdown", function (e) {
+  if (e.isPrimary === false) return;
+  toucheDepart = { x: e.clientX, y: e.clientY, debut: performance.now(),
+    id: e.pointerId, joue: !peutJouer(), avertiBord: false,
+    bord: estBalayageDeBord(e.clientX, window.innerWidth) };
+  try { canvas.setPointerCapture(e.pointerId); } catch (err) {}
+});
+canvas.addEventListener("pointermove", function (e) {
+  if (!toucheDepart || toucheDepart.joue || e.pointerId !== toucheDepart.id) return;
+  var dx = e.clientX - toucheDepart.x, dy = e.clientY - toucheDepart.y;
+  if (toucheDepart.bord) {
+    // Parti du bord extreme : zone du geste retour du telephone. Ni apercu
+    // ni coup, et on le dit, au lieu de perdre un coup ou de quitter.
+    effacerApercu("tactile");
+    if (!toucheDepart.avertiBord && Math.max(Math.abs(dx), Math.abs(dy)) >= 24) {
+      toucheDepart.avertiBord = true;
+      afficherMessage("👆 Balaye depuis le plateau, pas du bord");
+    }
+    return;
+  }
+  var decision = decisionGeste(dx, dy, performance.now() - toucheDepart.debut);
+  if (decision.etat === "rien") {
+    effacerApercu("tactile"); // revenu près du départ : annulation en cours
+  } else if (decision.etat === "immediat") {
+    toucheDepart.joue = true;
+    effacerApercu("tactile");
+    jouerCoup(decision.dir);
+  } else {
+    montrerApercu(decision.dir, decision.pret, "tactile");
+  }
+});
+function finTouche(e) {
+  if (!toucheDepart || (e && e.pointerId !== toucheDepart.id)) return;
+  var depart = toucheDepart;
+  toucheDepart = null;
+  if (depart.joue || depart.bord) { effacerApercu("tactile"); return; }
+  // Relâcher au-delà du seuil joue; avant, annulation sans rotation consommée.
+  var dx = e.clientX - depart.x, dy = e.clientY - depart.y;
+  var decision = decisionGeste(dx, dy, performance.now() - depart.debut);
+  effacerApercu("tactile");
+  if (decision.dir && decision.distance >= SEUIL_COUP_PX) jouerCoup(decision.dir);
+}
+function annulerTouche(e) {
+  if (!toucheDepart || (e && e.pointerId !== toucheDepart.id)) return;
+  toucheDepart = null;
+  effacerApercu("tactile");
+}
+canvas.addEventListener("pointerup", finTouche);
+canvas.addEventListener("pointercancel", annulerTouche);
+canvas.addEventListener("touchmove", function (e) { e.preventDefault(); }, { passive: false });
+
+document.querySelectorAll("button.action[data-dir]").forEach(function (btn) {
+  btn.addEventListener("click", function () { jouerCoup(btn.dataset.dir); });
+});
+function majSelecteurMode() {
+  document.getElementById("mode-facile").setAttribute("aria-pressed", mode === "facile" ? "true" : "false");
+  document.getElementById("mode-normal").setAttribute("aria-pressed", mode === "normal" ? "true" : "false");
+}
+function changerMode(nouveauMode) {
+  if (nouveauMode === mode) return;
+  mode = nouveauMode;
+  localStorage.setItem("gravite_mode", mode);
+  majSelecteurMode();
+  afficherMessage(mode === "facile" ? "😊 Mode Facile : indices illimités" : "🎯 Mode Normal : 3 indices, +1 par 1000 pts");
+  nouvellePartie(); // changer de mode démarre une nouvelle partie
+}
+document.getElementById("mode-facile").addEventListener("click", function () { changerMode("facile"); });
+document.getElementById("mode-normal").addEventListener("click", function () { changerMode("normal"); });
+majSelecteurMode();
+
+document.getElementById("btn-nouvelle").addEventListener("click", nouvellePartie);
+document.getElementById("btn-rejouer").addEventListener("click", nouvellePartie);
+document.getElementById("btn-indice").addEventListener("click", function () {
+  if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert) return;
+  if (!MODES[mode].indicesIllimites) {
+    if (indices <= 0) return;
+    indices--;
+  }
+  dernierCoup = Date.now();
+  this.classList.remove("suggere");
+  majStats();
+  var meilleur = meilleurCoup(grilleActuelle());
+  var btn = document.querySelector('button.action[data-dir="' + meilleur.dir + '"]');
+  if (btn) {
+    btn.classList.add("indice");
+    setTimeout(function () { btn.classList.remove("indice"); }, 1800);
+  }
+  bip(880, 0.1, "sine", 0.04);
+});
+var btnSon = document.getElementById("btn-son");
+function majBoutonSon() { btnSon.textContent = sonActif ? "🔊" : "🔇"; }
+btnSon.addEventListener("click", function () {
+  sonActif = !sonActif;
+  localStorage.setItem("gravite_son", sonActif ? "1" : "0");
+  majBoutonSon();
+  if (sonActif) bip(660, 0.1, "sine", 0.04);
+});
+majBoutonSon();
+
+/* Instructions cachees derriere le bouton info, en haut a droite du titre */
+var btnInfo = document.getElementById("btn-info");
+var panneauInstructions = document.getElementById("panneau-instructions");
+var btnFermerInstructions = document.getElementById("btn-fermer-instructions");
+function majDefilementPermis() {
+  document.documentElement.classList.toggle("defilement-permis",
+    instructionsOuvertes || classementOuvert || partieFinie);
+}
+function basculerInstructions(ouvrir) {
+  instructionsOuvertes = ouvrir;
+  majDefilementPermis();
+  panneauInstructions.hidden = !ouvrir;
+  btnInfo.setAttribute("aria-expanded", ouvrir ? "true" : "false");
+  btnInfo.setAttribute("aria-label", ouvrir ? "Masquer les instructions" : "Afficher les instructions");
+  if (ouvrir) btnFermerInstructions.focus();
+  else btnInfo.focus();
+}
+btnInfo.addEventListener("click", function () { basculerInstructions(!instructionsOuvertes); });
+btnFermerInstructions.addEventListener("click", function () { basculerInstructions(false); });
+panneauInstructions.addEventListener("click", function (e) {
+  if (e.target === panneauInstructions) basculerInstructions(false);
+});
+
+/* Classements top 10, séparés par mode, derrière le bouton trophée */
+var btnClassement = document.getElementById("btn-classement");
+var panneauClassement = document.getElementById("panneau-classement");
+var btnFermerClassement = document.getElementById("btn-fermer-classement");
+function basculerClassement(ouvrir) {
+  classementOuvert = ouvrir;
+  majDefilementPermis();
+  panneauClassement.hidden = !ouvrir;
+  btnClassement.setAttribute("aria-expanded", ouvrir ? "true" : "false");
+  if (ouvrir) {
+    afficherTop10(document.getElementById("top10-facile"), "facile", 0);
+    afficherTop10(document.getElementById("top10-normal"), "normal", 0);
+    btnFermerClassement.focus();
+  } else {
+    btnClassement.focus();
+  }
+}
+btnClassement.addEventListener("click", function () { basculerClassement(!classementOuvert); });
+btnFermerClassement.addEventListener("click", function () { basculerClassement(false); });
+panneauClassement.addEventListener("click", function (e) {
+  if (e.target === panneauClassement) basculerClassement(false);
+});
+
+var TOUCHES = {
+  ArrowUp: "haut", ArrowDown: "bas", ArrowLeft: "gauche", ArrowRight: "droite",
+  w: "haut", s: "bas", a: "gauche", d: "droite",
+  W: "haut", S: "bas", A: "gauche", D: "droite"
+};
+/* Clavier : maintenir une flèche/WASD montre l'aperçu, relâcher joue.
+   Échap pendant l'aperçu annule sans jouer.
+   toucheClavier est déclaré avec l'état du jeu, plus haut. */
+document.addEventListener("keydown", function (e) {
+  if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
+  if (instructionsOuvertes || classementOuvert) {
+    if (e.key === "Escape") { basculerInstructions(false); basculerClassement(false); }
+    return;
+  }
+  if (e.key === "Escape" && toucheClavier) {
+    toucheClavier = null;
+    effacerApercu("clavier");
+    return;
+  }
+  var dir = TOUCHES[e.key];
+  if (!dir) return;
+  e.preventDefault();
+  if (e.repeat) return; // maintien : l'aperçu reste, pas de répétition
+  if (!peutJouer()) return;
+  toucheClavier = { cle: e.key, dir: dir };
+  montrerApercu(dir, true, "clavier");
+});
+document.addEventListener("keyup", function (e) {
+  if (!toucheClavier || e.key !== toucheClavier.cle) return;
+  var dir = toucheClavier.dir;
+  toucheClavier = null;
+  effacerApercu("clavier");
+  jouerCoup(dir);
+});
+
+/* Manette : croix directionnelle et manche gauche. Maintenir une direction
+   montre l'aperçu, la relâcher joue le coup. */
+var manettePrecedente = {};
+// manetteApercuDir est déclaré avec l'état du jeu, plus haut.
+setInterval(function () {
+  var manettes = navigator.getGamepads ? navigator.getGamepads() : [];
+  for (var i = 0; i < manettes.length; i++) {
+    var m = manettes[i];
+    if (!m) continue;
+    var etat = {
+      haut: (m.buttons[12] && m.buttons[12].pressed) || m.axes[1] < -0.6,
+      bas: (m.buttons[13] && m.buttons[13].pressed) || m.axes[1] > 0.6,
+      gauche: (m.buttons[14] && m.buttons[14].pressed) || m.axes[0] < -0.6,
+      droite: (m.buttons[15] && m.buttons[15].pressed) || m.axes[0] > 0.6
+    };
+    for (var dir in etat) {
+      if (etat[dir] && !manettePrecedente[dir] && peutJouer()) {
+        manetteApercuDir = dir;
+        montrerApercu(dir, true, "manette");
+      } else if (!etat[dir] && manettePrecedente[dir] && manetteApercuDir === dir) {
+        manetteApercuDir = null;
+        effacerApercu("manette");
+        jouerCoup(dir);
+      }
+      manettePrecedente[dir] = etat[dir];
+    }
+  }
+}, 80);
+
+/* Suggestion automatique après 12 s d'hésitation : mode Facile seulement,
+   où les indices sont illimités. En Normal, les indices sont limités, donc
+   uniquement manuels, pour ne pas contourner la limite. */
+setInterval(function () {
+  var btnIndice = document.getElementById("btn-indice");
+  var suggerer = MODES[mode].indicesIllimites && !enAnimation && !partieFinie &&
+    !instructionsOuvertes && !classementOuvert && Date.now() - dernierCoup > 12000;
+  btnIndice.classList.toggle("suggere", suggerer);
+}, 500);
+
+/* --- Anti-sortie accidentelle pendant le jeu ---
+   Probleme signale sur Pixel : balayer vers la droite quittait parfois le
+   jeu. Cause : le geste retour Android/Chrome (balayage depuis le bord
+   gauche vers la droite) ou la navigation par balayage du navigateur,
+   capte avant la page quand le doigt part du bord extreme.
+   Defenses, en couches :
+   1. CSS touch-action:none + overscroll-behavior:none sur html/body
+      (panneaux defilants exceptes via .defilement-permis).
+   2. preventDefault non passif sur touchstart/touchmove au niveau document,
+      hors elements interactifs (boutons, champ nom) et zones defilantes
+      (panneaux, fin de partie), pour ne rien casser.
+   3. Garde d'historique : une entree pushState absorbe le premier retour
+      en pleine partie, avec message discret; un deuxieme retour en moins
+      de 2,5 s laisse partir. Panneau ouvert : le retour le ferme.
+      Pas de partie en cours : le retour part normalement. Jamais piege.
+   Limite honnete : le geste systeme qui commence dans les tout premiers
+   pixels du bord peut etre capte par Android avant la page; aucune page
+   web ne peut le bloquer a 100 %. La garde d'historique rattrape alors
+   la navigation qui s'ensuit, et la marge laterale de 12 px rend le cas
+   rare pour un balayage de jeu normal. */
+function cibleProtegee(e) {
+  var t = e.target;
+  return !!(t && t.closest &&
+    t.closest("button, input, textarea, select, a, .instructions-carte, #fin"));
+}
+document.addEventListener("touchstart", function (e) {
+  if (!cibleProtegee(e)) e.preventDefault();
+}, { passive: false });
+document.addEventListener("touchmove", function (e) {
+  if (!cibleProtegee(e)) e.preventDefault();
+}, { passive: false });
+canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+var dernierRetourBloque = 0;
+function armerGardeHistorique() {
+  try {
+    if (!history.state || !history.state.graviteGarde) {
+      history.pushState({ graviteGarde: true }, "", location.href);
+    }
+  } catch (err) { /* file:// ou contexte sans historique : on laisse faire */ }
+}
+window.addEventListener("popstate", function () {
+  var decision = decisionRetour({
+    panneauOuvert: instructionsOuvertes || classementOuvert,
+    partieEnCours: !partieFinie && (score > 0 || rotations < ROTATIONS_DEPART)
+      || scoreEnAttente !== null
+  }, Date.now(), dernierRetourBloque);
+  if (decision === "quitter") {
+    // On est deja revenu sur l'entree d'origine du jeu : un back de plus
+    // quitte vraiment (page precedente ou fermeture selon le navigateur).
+    history.back();
+    return;
+  }
+  // "bloquer" ou "fermer-panneau" : on re-arme la garde pour le prochain retour.
+  armerGardeHistorique();
+  if (decision === "fermer-panneau") {
+    if (instructionsOuvertes) basculerInstructions(false);
+    if (classementOuvert) basculerClassement(false);
+    return;
+  }
+  dernierRetourBloque = Date.now();
+  afficherMessage("↩️ Encore un retour pour quitter");
+});
+armerGardeHistorique();
+// Re-armer apres un retour navigateur restaure depuis le cache (bfcache) :
+// l'entree de garde peut avoir ete consommee pendant l'absence.
+window.addEventListener("pageshow", function () { armerGardeHistorique(); });
+
+/* --- Plein ecran : la protection la plus efficace contre le geste retour
+   de bord. En plein ecran, Android/Chrome exige en general un geste
+   supplementaire pour sortir, donc les balayages de jeu restent au jeu. --- */
+var btnPleinEcran = document.getElementById("btn-plein-ecran");
+var conteneurJeu = document.getElementById("jeu-conteneur");
+function majBoutonPleinEcran() {
+  var actif = !!document.fullscreenElement;
+  btnPleinEcran.setAttribute("aria-pressed", actif ? "true" : "false");
+  btnPleinEcran.setAttribute("aria-label",
+    actif ? "Quitter le plein écran" : "Passer en plein écran (recommandé sur mobile)");
+  btnPleinEcran.textContent = actif ? "🗗" : "⛶";
+}
+btnPleinEcran.addEventListener("click", function () {
+  try {
+    if (document.fullscreenElement) {
+      var sortie = document.exitFullscreen();
+      if (sortie && sortie.catch) sortie.catch(function () {});
+    } else if (conteneurJeu.requestFullscreen) {
+      var entree = conteneurJeu.requestFullscreen({ navigationUI: "hide" });
+      if (entree && entree.catch) {
+        entree.catch(function () {
+          // Certains navigateurs refusent l'option : on reessaie sans.
+          try {
+            var simple = conteneurJeu.requestFullscreen();
+            if (simple && simple.catch) simple.catch(function () {
+              afficherMessage("Plein écran refusé par le navigateur");
+            });
+          } catch (err) { afficherMessage("Plein écran non disponible"); }
+        });
+      }
+    } else {
+      afficherMessage("Plein écran non disponible sur ce navigateur");
+    }
+  } catch (err) {
+    afficherMessage("Plein écran non disponible");
+  }
+});
+document.addEventListener("fullscreenchange", function () {
+  majBoutonPleinEcran();
+  // Le plateau change de taille : recalculer le canvas apres la transition.
+  requestAnimationFrame(redimensionner);
+  setTimeout(redimensionner, 120);
+  armerGardeHistorique();
+});
+majBoutonPleinEcran();
+
+/* --- PWA : service worker minimal pour l'installation. Il ne s'enregistre
+   que sur une vraie origine http(s) (adresse stable apres fusion); sur le
+   lien de test raw.githack ou en file://, l'installation n'est pas offerte
+   et l'echec est silencieux, le jeu fonctionne quand meme. --- */
+if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol)) {
+  window.addEventListener("load", function () {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  });
+}
+
+redimensionner();
+nouvellePartie();
+requestAnimationFrame(boucleRendu);
+</script>
+</body>
+</html>
