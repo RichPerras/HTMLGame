@@ -6,14 +6,26 @@
 <title>Gravité rotative</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
-  html, body { height: 100%; }
+  html, body {
+    height: 100%;
+    /* Anti-sortie accidentelle : un balayage de jeu (surtout vers la droite)
+       ne doit ni defiler la page ni declencher la navigation du navigateur.
+       touch-action:none + overscroll-behavior:none sur toute la page. */
+    touch-action: none; overscroll-behavior: none;
+  }
+  /* Exception : quand un panneau defilant est ouvert (instructions,
+     classement, fin de partie), on re-autorise le defilement vertical,
+     sinon l'intersection des touch-action bloquerait le panneau. */
+  html.defilement-permis, html.defilement-permis body { touch-action: pan-y; }
   body {
     background: #10131c; color: #eef1f8;
     font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
     display: flex; flex-direction: column; align-items: center;
     min-height: 100dvh; overflow-x: hidden;
-    padding: env(safe-area-inset-top) 8px env(safe-area-inset-bottom);
-    touch-action: manipulation;
+    /* 12 px de marge laterale : le balayage de jeu commence rarement dans
+       la zone extreme du bord, celle du geste retour Android/Chrome.
+       Cout : 8 px de largeur de plateau en moins, a peine visible. */
+    padding: env(safe-area-inset-top) 12px env(safe-area-inset-bottom);
   }
   header { width: 100%; max-width: 560px; padding: 8px 4px 6px; }
   .titre-rangee { display: flex; align-items: center; gap: 8px; }
@@ -84,7 +96,7 @@
     background: rgba(10,12,20,.78); border-radius: 14px; padding: 20px;
   }
   #fin.visible { display: flex; }
-  #fin { overflow-y: auto; justify-content: flex-start; padding-top: 16px; }
+  #fin { overflow-y: auto; justify-content: flex-start; padding-top: 16px; touch-action: pan-y; overscroll-behavior: contain; }
   #fin h2 { font-size: 1.6rem; }
   #fin .score-final { font-size: 1.15rem; color: #ffd166; font-weight: 700; }
   #form-nom { display: none; flex-direction: column; gap: 8px; width: 100%; max-width: 320px; }
@@ -152,7 +164,7 @@
     width: 100%; max-width: 520px; max-height: calc(100dvh - 24px); overflow-y: auto;
     background: #1b2030; border: 1px solid #2c3348; border-radius: 16px;
     padding: 16px 18px 18px; color: #c6cfe4; font-size: .95rem; line-height: 1.5;
-    -webkit-overflow-scrolling: touch; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; overscroll-behavior: contain; touch-action: pan-y;
   }
   .instructions-entete { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .instructions-entete h2 { font-size: 1.2rem; color: #eef1f8; }
@@ -236,6 +248,7 @@
       <li>Chaque mode a son propre <strong>top 10</strong> 🏆, gardé dans ton navigateur. Si ton score y entre, on te demande ton nom en fin de partie. Changer de mode démarre une nouvelle partie.</li>
       <li>À <strong>6 000 points</strong>, une 6e couleur s’ajoute : ça se corse.</li>
       <li>Si aucun coup ne peut faire exploser un groupe, le plateau se mélange automatiquement.</li>
+      <li>En pleine partie, le <strong>geste retour</strong> du téléphone (balayage depuis le bord) est bloqué une première fois pour éviter de quitter par accident; refais-le dans les 2,5 secondes pour quitter pour vrai.</li>
     </ul>
     <p><strong>Contrôles :</strong> balayage tactile sur le plateau, boutons flèches sous le plateau,
     flèches du clavier ou WASD, et manette (croix directionnelle ou manche gauche).</p>
@@ -424,6 +437,21 @@ function casesEntree(grille, dir, nombre, rng) {
   vides.sort(function (a, b) { return a.cle - b.cle; });
   return vides.slice(0, nombre);
 }
+// Decision quand le geste retour du navigateur (balayage depuis le bord)
+// ou le bouton retour declenche un popstate. Fonction pure, testee par script.
+// etat : {panneauOuvert, partieEnCours}; dernierBloque : horodatage du dernier
+// retour bloque (0 si aucun). Retourne "fermer-panneau", "quitter" ou "bloquer".
+// Regle : panneau ouvert -> on le ferme; pas de partie en cours -> on laisse
+// partir; partie en cours -> premier retour bloque avec message, deuxieme
+// retour en moins de 2,5 s -> on laisse partir (jamais piege).
+var DELAI_DOUBLE_RETOUR = 2500;
+function decisionRetour(etat, maintenant, dernierBloque) {
+  if (etat.panneauOuvert) return "fermer-panneau";
+  if (!etat.partieEnCours) return "quitter";
+  if (dernierBloque && maintenant - dernierBloque < DELAI_DOUBLE_RETOUR) return "quitter";
+  return "bloquer";
+}
+
 /* ===== LOGIQUE FIN ===== */
 
 /* ===== Présentation ===== */
@@ -768,6 +796,7 @@ function melanger() {
 
 function terminerPartie() {
   partieFinie = true;
+  majDefilementPermis();
   sonFin();
   if (score > record) {
     record = score;
@@ -878,6 +907,7 @@ function nouvellePartie() {
   indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
   record = records[mode];
   gravite = "bas"; partieFinie = false; enAnimation = false; scoreEnAttente = null;
+  majDefilementPermis();
   particules = []; textesFlottants = [];
   document.getElementById("fin").classList.remove("visible");
   document.getElementById("form-nom").classList.remove("visible");
@@ -976,8 +1006,13 @@ majBoutonSon();
 var btnInfo = document.getElementById("btn-info");
 var panneauInstructions = document.getElementById("panneau-instructions");
 var btnFermerInstructions = document.getElementById("btn-fermer-instructions");
+function majDefilementPermis() {
+  document.documentElement.classList.toggle("defilement-permis",
+    instructionsOuvertes || classementOuvert || partieFinie);
+}
 function basculerInstructions(ouvrir) {
   instructionsOuvertes = ouvrir;
+  majDefilementPermis();
   panneauInstructions.hidden = !ouvrir;
   btnInfo.setAttribute("aria-expanded", ouvrir ? "true" : "false");
   btnInfo.setAttribute("aria-label", ouvrir ? "Masquer les instructions" : "Afficher les instructions");
@@ -996,6 +1031,7 @@ var panneauClassement = document.getElementById("panneau-classement");
 var btnFermerClassement = document.getElementById("btn-fermer-classement");
 function basculerClassement(ouvrir) {
   classementOuvert = ouvrir;
+  majDefilementPermis();
   panneauClassement.hidden = !ouvrir;
   btnClassement.setAttribute("aria-expanded", ouvrir ? "true" : "false");
   if (ouvrir) {
@@ -1056,6 +1092,71 @@ setInterval(function () {
     !instructionsOuvertes && !classementOuvert && Date.now() - dernierCoup > 12000;
   btnIndice.classList.toggle("suggere", suggerer);
 }, 500);
+
+/* --- Anti-sortie accidentelle pendant le jeu ---
+   Probleme signale sur Pixel : balayer vers la droite quittait parfois le
+   jeu. Cause : le geste retour Android/Chrome (balayage depuis le bord
+   gauche vers la droite) ou la navigation par balayage du navigateur,
+   capte avant la page quand le doigt part du bord extreme.
+   Defenses, en couches :
+   1. CSS touch-action:none + overscroll-behavior:none sur html/body
+      (panneaux defilants exceptes via .defilement-permis).
+   2. preventDefault non passif sur touchstart/touchmove au niveau document,
+      hors elements interactifs (boutons, champ nom) et zones defilantes
+      (panneaux, fin de partie), pour ne rien casser.
+   3. Garde d'historique : une entree pushState absorbe le premier retour
+      en pleine partie, avec message discret; un deuxieme retour en moins
+      de 2,5 s laisse partir. Panneau ouvert : le retour le ferme.
+      Pas de partie en cours : le retour part normalement. Jamais piege.
+   Limite honnete : le geste systeme qui commence dans les tout premiers
+   pixels du bord peut etre capte par Android avant la page; aucune page
+   web ne peut le bloquer a 100 %. La garde d'historique rattrape alors
+   la navigation qui s'ensuit, et la marge laterale de 12 px rend le cas
+   rare pour un balayage de jeu normal. */
+function cibleProtegee(e) {
+  var t = e.target;
+  return !!(t && t.closest &&
+    t.closest("button, input, textarea, select, a, .instructions-carte, #fin"));
+}
+document.addEventListener("touchstart", function (e) {
+  if (!cibleProtegee(e)) e.preventDefault();
+}, { passive: false });
+document.addEventListener("touchmove", function (e) {
+  if (!cibleProtegee(e)) e.preventDefault();
+}, { passive: false });
+canvas.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+
+var dernierRetourBloque = 0;
+function armerGardeHistorique() {
+  try {
+    if (!history.state || !history.state.graviteGarde) {
+      history.pushState({ graviteGarde: true }, "", location.href);
+    }
+  } catch (err) { /* file:// ou contexte sans historique : on laisse faire */ }
+}
+window.addEventListener("popstate", function () {
+  var decision = decisionRetour({
+    panneauOuvert: instructionsOuvertes || classementOuvert,
+    partieEnCours: !partieFinie && (score > 0 || rotations < ROTATIONS_DEPART)
+      || scoreEnAttente !== null
+  }, Date.now(), dernierRetourBloque);
+  if (decision === "quitter") {
+    // On est deja revenu sur l'entree d'origine du jeu : un back de plus
+    // quitte vraiment (page precedente ou fermeture selon le navigateur).
+    history.back();
+    return;
+  }
+  // "bloquer" ou "fermer-panneau" : on re-arme la garde pour le prochain retour.
+  armerGardeHistorique();
+  if (decision === "fermer-panneau") {
+    if (instructionsOuvertes) basculerInstructions(false);
+    if (classementOuvert) basculerClassement(false);
+    return;
+  }
+  dernierRetourBloque = Date.now();
+  afficherMessage("↩️ Encore un retour pour quitter");
+});
+armerGardeHistorique();
 
 redimensionner();
 nouvellePartie();
