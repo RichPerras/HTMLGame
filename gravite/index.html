@@ -90,6 +90,46 @@
     touch-action: manipulation; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .modes button.mode[aria-pressed="true"] { background: #ffd166; color: #10131c; }
+  .modes button.mode { font-size: .88rem; }
+  #campagne-barre {
+    display: none; gap: 8px; margin-top: 8px; align-items: stretch;
+  }
+  #campagne-barre.visible { display: flex; }
+  #btn-niveaux {
+    flex: 0 0 auto; min-height: 44px; padding: 0 14px; border-radius: 10px;
+    border: 1px solid #2c3348; background: #1b2030; color: #eef1f8;
+    font-size: .95rem; font-weight: 700; cursor: pointer; touch-action: manipulation;
+  }
+  #campagne-info {
+    flex: 1 1 auto; min-width: 0; display: flex; align-items: center;
+    background: #1b2030; border: 1px solid #2c3348; border-radius: 10px;
+    padding: 6px 10px; font-size: .88rem; color: #c6cfe4;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #panneau-niveaux {
+    position: fixed; inset: 0; z-index: 20; display: flex;
+    align-items: flex-start; justify-content: center;
+    background: rgba(6,8,14,.72);
+    padding: calc(env(safe-area-inset-top) + 12px) 12px calc(env(safe-area-inset-bottom) + 12px);
+  }
+  #panneau-niveaux[hidden] { display: none; }
+  #grille-niveaux {
+    display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-top: 14px;
+  }
+  #grille-niveaux button {
+    min-height: 56px; border-radius: 12px; border: 1px solid #2c3348;
+    background: #10131c; color: #eef1f8; cursor: pointer; touch-action: manipulation;
+    font-size: 1.05rem; font-weight: 800; line-height: 1.25; padding: 4px 2px;
+  }
+  #grille-niveaux button .etoiles { display: block; font-size: .68rem; font-weight: 400; color: #ffd166; min-height: 1em; }
+  #grille-niveaux button.actuel { outline: 3px solid #ffd166; outline-offset: 1px; }
+  #grille-niveaux button:disabled { opacity: .38; cursor: not-allowed; }
+  #btn-fermer-niveaux {
+    flex: 0 0 auto; width: 44px; height: 44px; border-radius: 50%;
+    border: 1px solid #2c3348; background: #10131c; color: #eef1f8;
+    font-size: 1.1rem; cursor: pointer;
+  }
+  .fin-boutons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
   #btn-classement {
     flex: 0 0 auto; min-width: 52px; min-height: 52px; border-radius: 10px;
     border: 1px solid #2c3348; background: #1b2030; color: #eef1f8;
@@ -99,6 +139,8 @@
     position: relative; width: min(100%, calc(100dvh - 332px), 560px);
     min-width: min(100%, 280px); aspect-ratio: 1 / 1; margin: 4px auto 0;
   }
+  /* Barre campagne visible : le plateau cède la hauteur de la barre */
+  #jeu-conteneur.campagne #plateau-wrap { width: min(100%, calc(100dvh - 392px), 560px); }
   canvas#jeu {
     display: block; width: 100%; height: 100%;
     background: #161b29; border: 1px solid #2c3348; border-radius: 14px;
@@ -212,16 +254,21 @@
     <button id="btn-info" aria-label="Afficher les instructions" aria-expanded="false" aria-controls="panneau-instructions">ⓘ</button>
   </div>
   <div class="stats">
-    <div class="stat"><div class="libelle">Score</div><div class="valeur" id="score">0</div></div>
+    <div class="stat"><div class="libelle" id="libelle-score">Score</div><div class="valeur" id="score">0</div></div>
     <div class="stat" id="stat-rotations"><div class="libelle">Rotations</div><div class="valeur" id="rotations">20</div></div>
-    <div class="stat"><div class="libelle">Record</div><div class="valeur" id="record">0</div></div>
+    <div class="stat"><div class="libelle" id="libelle-record">Record</div><div class="valeur" id="record">0</div></div>
   </div>
   <div class="modes" role="group" aria-label="Mode de jeu">
     <div class="segment">
       <button class="mode" id="mode-facile" aria-pressed="false">😊 Facile</button>
       <button class="mode" id="mode-normal" aria-pressed="true">🎯 Normal</button>
+      <button class="mode" id="mode-campagne" aria-pressed="false">🗺️ Campagne</button>
     </div>
     <button id="btn-classement" aria-label="Afficher les classements (top 10 par mode)" aria-expanded="false" aria-controls="panneau-classement">🏆</button>
+  </div>
+  <div id="campagne-barre">
+    <button id="btn-niveaux" aria-label="Choisir un niveau de campagne" aria-expanded="false" aria-controls="panneau-niveaux">🗺️ Niveaux</button>
+    <div id="campagne-info" role="status"></div>
   </div>
 </header>
 
@@ -229,7 +276,7 @@
   <canvas id="jeu" aria-label="Plateau de jeu. Balaye dans une direction pour changer la gravité."></canvas>
   <div id="message" role="status"></div>
   <div id="fin">
-    <h2>Partie terminée</h2>
+    <h2 id="fin-titre">Partie terminée</h2>
     <div class="score-final" id="score-final"></div>
     <div id="record-final"></div>
     <form id="form-nom">
@@ -238,7 +285,11 @@
       <button type="submit" id="btn-enregistrer">Enregistrer mon score</button>
     </form>
     <div class="top10" id="top10-fin"></div>
-    <button class="action" id="btn-rejouer" style="flex:0 0 auto;padding:0 22px;font-size:1.05rem;font-weight:700;">🔄 Rejouer</button>
+    <div class="fin-boutons">
+      <button class="action" id="btn-rejouer" style="flex:0 0 auto;padding:0 22px;font-size:1.05rem;font-weight:700;">🔄 Rejouer</button>
+      <button class="action" id="btn-niveau-suivant" style="display:none;flex:0 0 auto;padding:0 22px;font-size:1.05rem;font-weight:700;">▶️ Niveau suivant</button>
+      <button class="action" id="btn-niveaux-fin" style="display:none;flex:0 0 auto;padding:0 22px;font-size:1.05rem;font-weight:700;">🗺️ Niveaux</button>
+    </div>
   </div>
 </div>
 
@@ -263,14 +314,17 @@
     </div>
     <p><strong>Balaye</strong> sur le plateau pour tourner la gravité : tous les blocs glissent
     et se compactent dans cette direction. Tu ne déplaces pas les pièces une à une, tu tournes le monde.
-    Prévois les cascades avant de tourner!</p>
+    Prévois les cascades avant de tourner! En Facile et Normal, de nouveaux blocs entrent après chaque
+    explosion et la partie continue tant qu’il reste des rotations; en Campagne, le tableau est fixe et
+    il faut le vider.</p>
     <ul>
       <li><strong>Aperçu du coup :</strong> maintiens ton doigt sur le plateau et glisse lentement dans une direction : les blocs fantômes montrent où ils atterriraient, et un groupe qui exploserait est entouré en jaune. Relâche assez loin pour jouer, reviens près du départ ou relâche trop tôt pour annuler sans perdre de rotation. Un balayage rapide joue tout de suite, comme avant.</li>
       <li>Un groupe de <strong>4 blocs ou plus</strong> de même couleur qui se touchent (haut, bas, gauche, droite) explose. De nouveaux blocs entrent ensuite, ce qui peut créer des <strong>cascades</strong> qui rapportent de plus en plus de points.</li>
       <li>Chaque coup coûte <strong>1 rotation</strong>. Tu en regagnes une en cascade, et une par groupe de <strong>7 blocs ou plus</strong>. La partie se termine quand il ne reste plus de rotations.</li>
       <li><strong>Mode Normal</strong> 🎯 : tu as <strong>3 indices</strong> 💡 au départ, et tu en gagnes un à chaque <strong>1 000 points</strong>. L’indice surligne la meilleure direction.</li>
       <li><strong>Mode Facile</strong> 😊 : mêmes règles, mais les indices sont <strong>illimités</strong>, et le bouton indice se signale si tu hésites plus de 12 secondes.</li>
-      <li>Chaque mode a son propre <strong>top 10</strong> 🏆, gardé dans ton navigateur. Si ton score y entre, on te demande ton nom en fin de partie. Changer de mode démarre une nouvelle partie.</li>
+      <li>Chaque mode sans fin a son propre <strong>top 10</strong> 🏆, gardé dans ton navigateur. Si ton score y entre, on te demande ton nom en fin de partie. Changer de mode démarre une nouvelle partie.</li>
+      <li><strong>Mode Campagne</strong> 🗺️ : 25 tableaux fixes à <strong>vider</strong>, du plus facile au plus difficile, les mêmes pour tout le monde. Aucun nouveau bloc n’entre : tu dois éliminer tous les blocs du tableau en au plus le nombre de rotations indiqué. Vider vite donne jusqu’à <strong>3 étoiles</strong> ⭐; rater recommence le niveau. Ta progression, tes étoiles et les niveaux débloqués sont gardés dans ton navigateur. Tu as <strong>3 indices</strong> 💡 par tentative, et l’indice suit une vraie solution quand il en reste une dans ton budget.</li>
       <li>À <strong>6 000 points</strong>, une 6e couleur s’ajoute : ça se corse.</li>
       <li>Si aucun coup ne peut faire exploser un groupe, le plateau se mélange automatiquement.</li>
       <li>En pleine partie, le <strong>geste retour</strong> du téléphone (balayage depuis le bord) est bloqué une première fois pour éviter de quitter par accident; refais-le dans les 2,5 secondes pour quitter pour vrai.</li>
@@ -281,6 +335,17 @@
     tout de suite), boutons flèches sous le plateau, flèches du clavier ou WASD maintenues pour
     l’aperçu puis relâchées pour jouer, et manette (croix directionnelle ou manche gauche maintenu
     pour l’aperçu, relâché pour jouer).</p>
+  </div>
+</div>
+
+<div id="panneau-niveaux" hidden>
+  <div class="instructions-carte" role="dialog" aria-modal="true" aria-labelledby="titre-niveaux">
+    <div class="instructions-entete">
+      <h2 id="titre-niveaux">🗺️ Campagne — 25 tableaux</h2>
+      <button id="btn-fermer-niveaux" aria-label="Fermer le choix de niveau">✕</button>
+    </div>
+    <p id="niveaux-resume"></p>
+    <div id="grille-niveaux"></div>
   </div>
 </div>
 
@@ -305,7 +370,8 @@ var INDICES_DEPART = 3;    // indices au début d'une partie en mode Normal
 var POINTS_PAR_INDICE = 1000; // mode Normal : un indice gagné à chaque tranche de 1000 points
 var MODES = {
   facile: { libelle: "Facile", indicesIllimites: true },
-  normal: { libelle: "Normal", indicesIllimites: false }
+  normal: { libelle: "Normal", indicesIllimites: false },
+  campagne: { libelle: "Campagne", indicesIllimites: false }
 };
 var TOP_MAX = 10;          // on garde les 10 meilleurs scores, par mode
 
@@ -523,6 +589,183 @@ function estBalayageDeBord(x, largeurEcran) {
   return x < MARGE_BORD_PX || x > largeurEcran - MARGE_BORD_PX;
 }
 
+
+/* ===== Mode Campagne : 25 tableaux fixes vidables =====
+   Le mode sans fin est trop aléatoire pour qu'un top score veuille dire
+   quelque chose. La campagne est l'inverse : tableaux fixes, mêmes pour
+   tous (graine déterministe par niveau), aucun nouveau bloc n'entre, il
+   faut vider le plateau dans un budget de rotations. Chaque tableau est
+   accepté seulement si le solveur BFS ci-dessous prouve une solution
+   (le "par") dans la fourchette visée : solubilité garantie, pas espérée.
+
+   Progression par palier de 5 niveaux (blocs, couleurs, par visé, marge) :
+     1- 5 : 12 blocs, 3 couleurs, par 2-7,   budget = par + 6
+     6-10 : 20 blocs, 5 couleurs, par 5-10,  budget = par + 5
+    11-15 : 24 blocs, 3 couleurs, par 7-12,  budget = par + 4
+    16-20 : 32 blocs, 4 couleurs, par 8-13,  budget = par + 3
+    21-25 : 40 blocs, 5 couleurs, par 10-15, budget = par + 3
+   Chaque couleur compte un multiple de 4 blocs (4 ou 8), sinon un reste
+   de 1 à 3 blocs rendrait le tableau impossible à vider complètement.
+   Étoiles : 3 si vidé en par+1 coups ou moins, 2 si vidé avec marge,
+   1 si vidé dans le budget. */
+var NB_NIVEAUX = 25;
+var INDICES_CAMPAGNE = 3; // indices par tentative de niveau
+
+// Générateur pseudo-aléatoire déterministe (mulberry32) : même graine,
+// même suite, donc mêmes tableaux pour tous, comme la campagne du platformer.
+function rngDeterministe(graine) {
+  var a = graine | 0;
+  return function () {
+    a = a + 0x6D2B79F5 | 0;
+    var t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+function parametresNiveau(niveau) {
+  var palier = Math.floor((niveau - 1) / 5);
+  var dansPalier = (niveau - 1) % 5;
+  var paliers = [
+    { blocs: 12, couleurs: 3, parBase: 2,  marge: 6 },
+    { blocs: 20, couleurs: 5, parBase: 5,  marge: 5 },
+    { blocs: 24, couleurs: 3, parBase: 7,  marge: 4 },
+    { blocs: 32, couleurs: 4, parBase: 8,  marge: 3 },
+    { blocs: 40, couleurs: 5, parBase: 10, marge: 3 }
+  ];
+  var p = paliers[palier];
+  return {
+    niveau: niveau, blocs: p.blocs, couleurs: p.couleurs, marge: p.marge,
+    parMin: p.parBase + dansPalier, parMax: p.parBase + dansPalier + 1
+  };
+}
+
+// Transition complète d'un coup de campagne, sans aucun nouveau bloc :
+// glissement, explosions des groupes de 4+, re-glissement dans la même
+// direction (cascade), jusqu'à stabilité. Fonction pure.
+function transitionCampagne(grille, dir) {
+  var cur = glisserGrille(grille, dir);
+  var exploses = 0, cascades = 0;
+  while (true) {
+    var groupes = trouverGroupes(cur);
+    if (groupes.length === 0) break;
+    cascades++;
+    groupes.forEach(function (g) {
+      g.cellules.forEach(function (c) { cur[idx(c[0], c[1])] = 0; exploses++; });
+    });
+    cur = glisserGrille(cur, dir);
+  }
+  return { grille: cur, exploses: exploses, cascades: cascades };
+}
+
+function grilleVide(grille) {
+  for (var i = 0; i < grille.length; i++) if (grille[i] !== 0) return false;
+  return true;
+}
+
+// Une couleur dont il reste 1 à 3 blocs ne pourra jamais exploser :
+// le tableau est devenu impossible à vider, autant le dire tout de suite.
+function couleurImpossible(grille) {
+  var comptes = {};
+  grille.forEach(function (v) { if (v !== 0) comptes[v] = (comptes[v] || 0) + 1; });
+  for (var c in comptes) if (comptes[c] < GROUPE_MIN) return parseInt(c, 10);
+  return 0;
+}
+
+// Solveur BFS : plus courte suite de directions qui vide la grille en au
+// plus maxCoups, ou null si aucune dans cette limite (ou si la limite de
+// noeuds est atteinte, auquel cas l'absence de solution n'est pas prouvée).
+function resoudreCampagne(grille, maxCoups, limiteNoeuds) {
+  if (grilleVide(grille)) return [];
+  limiteNoeuds = limiteNoeuds || 250000;
+  // Clé compacte et Set : le solveur tourne à la génération de chaque
+  // niveau et à chaque indice, il doit rester rapide sur mobile.
+  var cle = function (g) { return String.fromCharCode.apply(null, g); };
+  var frontiere = [{ grille: grille.slice(), chemin: [] }];
+  var vus = new Set();
+  vus.add(cle(grille));
+  var noeuds = 0;
+  for (var profondeur = 0; profondeur < maxCoups; profondeur++) {
+    var suivante = [];
+    for (var i = 0; i < frontiere.length; i++) {
+      for (var dir in DIRS) {
+        if (++noeuds > limiteNoeuds) return null;
+        var ng = transitionCampagne(frontiere[i].grille, dir).grille;
+        var k = cle(ng);
+        if (vus.has(k)) continue;
+        vus.add(k);
+        var chemin = frontiere[i].chemin.concat(dir);
+        if (grilleVide(ng)) return chemin;
+        suivante.push({ grille: ng, chemin: chemin });
+      }
+    }
+    frontiere = suivante;
+    if (frontiere.length === 0) break;
+  }
+  return null;
+}
+
+var cacheNiveaux = {};
+// Génère le tableau fixe d'un niveau : essais déterministes en séquence
+// depuis la graine du niveau, rejet des tableaux avec groupe déjà formé,
+// acceptation seulement si le solveur prouve un par dans la fourchette.
+// Repli après 400 essais : le tableau solvable au par le plus proche
+// (jamais atteint pour les 25 niveaux actuels, vérifié par script).
+function genererNiveauCampagne(niveau) {
+  if (cacheNiveaux[niveau]) return cacheNiveaux[niveau];
+  var p = parametresNiveau(niveau);
+  var rng = rngDeterministe(20261222 + niveau * 100003);
+  var meilleur = null;
+  for (var essai = 1; essai <= 400; essai++) {
+    var positions = [];
+    for (var i = 0; i < TAILLE * TAILLE; i++) positions.push(i);
+    for (var j = positions.length - 1; j > 0; j--) {
+      var k = Math.floor(rng() * (j + 1)), t = positions[j];
+      positions[j] = positions[k]; positions[k] = t;
+    }
+    var grille = new Array(TAILLE * TAILLE).fill(0);
+    for (var b = 0; b < p.blocs; b++) grille[positions[b]] = 1 + (b % p.couleurs);
+    if (trouverGroupes(grille).length > 0) continue;
+    var solution = resoudreCampagne(grille, p.parMax);
+    if (!solution) continue;
+    var candidat = {
+      niveau: niveau, grille: grille, par: solution.length, solution: solution,
+      budget: solution.length + p.marge, marge: p.marge,
+      blocs: p.blocs, couleurs: p.couleurs, essais: essai
+    };
+    if (solution.length >= p.parMin && solution.length <= p.parMax) {
+      cacheNiveaux[niveau] = candidat;
+      return candidat;
+    }
+    if (!meilleur ||
+        Math.abs(solution.length - p.parMin) < Math.abs(meilleur.par - p.parMin)) {
+      meilleur = candidat;
+    }
+  }
+  cacheNiveaux[niveau] = meilleur;
+  return meilleur;
+}
+
+// Seuils d'étoiles : [coups max pour 3 étoiles, pour 2 étoiles, budget].
+function seuilsEtoiles(par, marge) {
+  var budget = par + marge;
+  var deux = Math.min(budget - 1, par + Math.max(2, Math.ceil(marge / 2) + 1));
+  return [par + 1, deux, budget];
+}
+function etoilesPour(coups, par, marge) {
+  var seuils = seuilsEtoiles(par, marge);
+  if (coups <= seuils[0]) return 3;
+  if (coups <= seuils[1]) return 2;
+  if (coups <= seuils[2]) return 1;
+  return 0;
+}
+// Indice de difficulté mesuré, pour vérifier la progression croissante :
+// plus de blocs, un par plus long, plus de couleurs, moins de marge.
+function difficulteNiveau(niveauGenere) {
+  return 2 * niveauGenere.blocs + 3 * niveauGenere.par +
+    2 * niveauGenere.couleurs - 2 * niveauGenere.marge;
+}
+
 /* ===== LOGIQUE FIN ===== */
 
 /* ===== Présentation ===== */
@@ -545,10 +788,40 @@ var particules = [];
 var textesFlottants = [];
 var prochainId = 1;
 var score = 0, rotations = ROTATIONS_DEPART, nbCouleurs = 5;
-var mode = localStorage.getItem("gravite_mode") === "facile" ? "facile" : "normal";
+var modeStocke = localStorage.getItem("gravite_mode");
+var mode = (modeStocke === "facile" || modeStocke === "campagne") ? modeStocke : "normal";
 var indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
 var gravite = "bas";
-var enAnimation = false, partieFinie = false, instructionsOuvertes = false, classementOuvert = false;
+var coupsJoues = 0;
+var enAnimation = false, partieFinie = false, instructionsOuvertes = false,
+    classementOuvert = false, niveauxOuvert = false;
+// Progression campagne : étoiles par niveau (0 = pas encore réussi) et
+// plus haut niveau débloqué, gardés dans le navigateur.
+function lireProgressionCampagne() {
+  var defaut = { etoiles: new Array(NB_NIVEAUX).fill(0), debloque: 1 };
+  try {
+    var brut = JSON.parse(localStorage.getItem("gravite_campagne") || "null");
+    if (!brut || !Array.isArray(brut.etoiles)) return defaut;
+    var etoiles = new Array(NB_NIVEAUX).fill(0);
+    for (var i = 0; i < NB_NIVEAUX; i++) {
+      var e = parseInt(brut.etoiles[i], 10);
+      etoiles[i] = (e >= 0 && e <= 3) ? e : 0;
+    }
+    var debloque = parseInt(brut.debloque, 10);
+    if (!(debloque >= 1 && debloque <= NB_NIVEAUX)) debloque = 1;
+    return { etoiles: etoiles, debloque: debloque };
+  } catch (e) { return defaut; }
+}
+function ecrireProgressionCampagne() {
+  try { localStorage.setItem("gravite_campagne", JSON.stringify(progressionCampagne)); } catch (e) {}
+}
+var progressionCampagne = lireProgressionCampagne();
+var niveauCampagne = Math.min(progressionCampagne.debloque,
+  Math.max(1, parseInt(localStorage.getItem("gravite_campagne_niveau") || "1", 10) || 1));
+var niveauActuel = null; // tableau généré du niveau en cours, en mode campagne
+function totalEtoiles() {
+  return progressionCampagne.etoiles.reduce(function (a, b) { return a + b; }, 0);
+}
 var apercu = null; // {dir, grille, groupes, cellulesGroupe, total, pret, source} ou null
 // Jeton de génération : chaque nouvelle partie l'incrémente. Les chaînes
 // d'animation asynchrones (coup, cascade, intro) capturent la génération au
@@ -604,7 +877,11 @@ function grilleActuelle() {
 function majStats() {
   document.getElementById("score").textContent = score;
   document.getElementById("rotations").textContent = rotations;
-  document.getElementById("record").textContent = Math.max(record, score);
+  var campagne = mode === "campagne";
+  document.getElementById("libelle-record").textContent = campagne ? "Étoiles" : "Record";
+  document.getElementById("record").textContent = campagne
+    ? totalEtoiles() + "/" + (NB_NIVEAUX * 3)
+    : Math.max(record, score);
   document.getElementById("stat-rotations").classList.toggle("alerte", rotations <= 3 && !partieFinie);
   var illimites = MODES[mode].indicesIllimites;
   document.getElementById("indices-restants").textContent = illimites ? "∞" : indices;
@@ -614,7 +891,17 @@ function majStats() {
     ? "Indice illimité, mode Facile"
     : indices > 0
       ? "Indice, " + indices + (indices === 1 ? " restant" : " restants")
-      : "Aucun indice restant, gagne-en un à chaque 1000 points");
+      : campagne
+        ? "Aucun indice restant pour cette tentative"
+        : "Aucun indice restant, gagne-en un à chaque 1000 points");
+  if (campagne && niveauActuel) {
+    var seuils = seuilsEtoiles(niveauActuel.par, niveauActuel.marge);
+    document.getElementById("campagne-info").textContent =
+      "Niveau " + niveauActuel.niveau + "/" + NB_NIVEAUX +
+      " · " + niveauActuel.blocs + " blocs à vider" +
+      " · budget " + niveauActuel.budget +
+      " · ⭐⭐⭐ ≤ " + seuils[0] + " coups";
+  }
 }
 
 function afficherTop10(element, m, rangSurligne) {
@@ -945,6 +1232,11 @@ function melanger(gen) {
 
 function terminerPartie() {
   partieFinie = true;
+  document.getElementById("fin-titre").textContent = "Partie terminée";
+  document.getElementById("top10-fin").style.display = "";
+  document.getElementById("btn-rejouer").textContent = "🔄 Rejouer";
+  document.getElementById("btn-niveau-suivant").style.display = "none";
+  document.getElementById("btn-niveaux-fin").style.display = "none";
   majDefilementPermis();
   sonFin();
   if (score > record) {
@@ -978,6 +1270,53 @@ function terminerPartie() {
   majStats();
 }
 
+// Fin d'un niveau de campagne : réussite (plateau vidé dans le budget,
+// étoiles selon les coups utilisés, niveau suivant débloqué) ou échec
+// (rotations épuisées, ou couleur devenue impossible à éliminer).
+function terminerNiveau(reussi, raison) {
+  partieFinie = true;
+  majDefilementPermis();
+  var n = niveauActuel;
+  document.getElementById("fin-titre").textContent =
+    reussi ? "🎉 Niveau " + n.niveau + " réussi!" : "💥 Niveau " + n.niveau + " raté";
+  document.getElementById("form-nom").classList.remove("visible");
+  document.getElementById("top10-fin").style.display = "none";
+  document.getElementById("btn-rejouer").textContent = "🔄 Recommencer";
+  document.getElementById("btn-niveaux-fin").style.display = "";
+  var btnSuivant = document.getElementById("btn-niveau-suivant");
+  if (reussi) {
+    sonExplosion(3, 8);
+    bip(1046, 0.18, "triangle", 0.06, 1568);
+    var etoiles = etoilesPour(coupsJoues, n.par, n.marge);
+    var avant = progressionCampagne.etoiles[n.niveau - 1];
+    if (etoiles > avant) progressionCampagne.etoiles[n.niveau - 1] = etoiles;
+    if (n.niveau < NB_NIVEAUX && progressionCampagne.debloque < n.niveau + 1) {
+      progressionCampagne.debloque = n.niveau + 1;
+    }
+    ecrireProgressionCampagne();
+    var seuils = seuilsEtoiles(n.par, n.marge);
+    document.getElementById("score-final").textContent =
+      "⭐".repeat(etoiles) + "☆".repeat(3 - etoiles) +
+      "  Vidé en " + coupsJoues + " coups (par " + n.par + ", budget " + n.budget + ")";
+    document.getElementById("record-final").textContent =
+      "⭐⭐⭐ en " + seuils[0] + " coups ou moins · Total : " +
+      totalEtoiles() + "/" + (NB_NIVEAUX * 3) + " étoiles" +
+      (n.niveau === NB_NIVEAUX ? " · 🏆 Campagne terminée!" : "");
+    btnSuivant.style.display = n.niveau < NB_NIVEAUX ? "" : "none";
+  } else {
+    sonFin();
+    document.getElementById("score-final").textContent =
+      blocs.length + (blocs.length === 1 ? " bloc restant" : " blocs restants") +
+      " après " + coupsJoues + " coups (budget " + n.budget + ")";
+    document.getElementById("record-final").textContent = raison === "impossible"
+      ? "Une couleur est tombée sous 4 blocs : impossible à éliminer. Recommence et protège tes groupes!"
+      : "Rotations épuisées. L'aperçu du coup et l'indice 💡 peuvent t'aider.";
+    btnSuivant.style.display = "none";
+  }
+  document.getElementById("fin").classList.add("visible");
+  majStats();
+}
+
 document.getElementById("form-nom").addEventListener("submit", function (e) {
   e.preventDefault();
   if (scoreEnAttente === null) return;
@@ -994,7 +1333,8 @@ document.getElementById("form-nom").addEventListener("submit", function (e) {
 });
 
 function peutJouer() {
-  return !enAnimation && !partieFinie && !instructionsOuvertes && !classementOuvert;
+  return !enAnimation && !partieFinie && !instructionsOuvertes &&
+    !classementOuvert && !niveauxOuvert;
 }
 function montrerApercu(dir, pret, source) {
   if (!peutJouer()) { apercu = null; return; }
@@ -1008,7 +1348,7 @@ function effacerApercu(source) {
 }
 
 function jouerCoup(dir) {
-  if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert) return Promise.resolve();
+  if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert || niveauxOuvert) return Promise.resolve();
   // Coup accepté : tout aperçu maintenu par un autre contrôle est invalidé,
   // pour que son relâchement ne joue pas un coup supplémentaire.
   invaliderApercusMaintenus();
@@ -1022,6 +1362,7 @@ function jouerCoup(dir) {
   });
   gravite = dir;
   rotations--;
+  coupsJoues++;
   majStats();
   sonGlissement();
   var cascade = 0;
@@ -1033,8 +1374,10 @@ function jouerCoup(dir) {
     var pts = pointsEtape(groupes, cascade);
     var ancienScore = score;
     score += pts;
-    rotations += rotationsGagnees(groupes, cascade);
-    var gainsIndices = MODES[mode].indicesIllimites ? 0 : indicesGagnes(ancienScore, score);
+    // En campagne, le budget est fixe : ni rotation regagnée, ni indice
+    // gagné aux points, ni 6e couleur. Le tableau se vide, c'est tout.
+    if (mode !== "campagne") rotations += rotationsGagnees(groupes, cascade);
+    var gainsIndices = (mode === "normal") ? indicesGagnes(ancienScore, score) : 0;
     if (gainsIndices > 0) {
       indices += gainsIndices;
       var btnIndice = document.getElementById("btn-indice");
@@ -1044,7 +1387,7 @@ function jouerCoup(dir) {
       setTimeout(function () { btnIndice.classList.remove("gagne"); }, 950);
     }
     var sixiemeCouleur = false;
-    if (nbCouleurs === 5 && score >= SEUIL_6E_COULEUR) {
+    if (mode !== "campagne" && nbCouleurs === 5 && score >= SEUIL_6E_COULEUR) {
       nbCouleurs = 6;
       sixiemeCouleur = true;
     }
@@ -1060,6 +1403,8 @@ function jouerCoup(dir) {
       if (!generationValide(gen)) return;
       return glisserBlocs(dir, gen).then(function () {
         if (!generationValide(gen)) return;
+        // Campagne : aucun nouveau bloc n'entre, on vide le tableau.
+        if (mode === "campagne") return;
         return faireEntrer(nbExploses, dir, gen);
       });
     }).then(etapeExplosion);
@@ -1068,13 +1413,20 @@ function jouerCoup(dir) {
     .then(etapeExplosion)
     .then(function () {
       if (!generationValide(gen)) return;
+      if (mode === "campagne") return; // pas de mélange en campagne
       if (meilleurCoup(grilleActuelle()).total === 0) return melanger(gen);
     })
     .then(function () {
       if (!generationValide(gen)) return; // ne pas débloquer la nouvelle partie
       enAnimation = false;
       majStats();
-      if (rotations <= 0) terminerPartie();
+      if (mode === "campagne") {
+        if (blocs.length === 0) terminerNiveau(true);
+        else if (couleurImpossible(grilleActuelle())) terminerNiveau(false, "impossible");
+        else if (rotations <= 0) terminerNiveau(false, "rotations");
+      } else if (rotations <= 0) {
+        terminerPartie();
+      }
     });
 }
 
@@ -1085,9 +1437,20 @@ function nouvellePartie() {
   generationPartie++;
   var gen = generationPartie;
   invaliderApercusMaintenus();
-  score = 0; rotations = ROTATIONS_DEPART; nbCouleurs = 5;
-  indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
-  record = records[mode];
+  score = 0; coupsJoues = 0;
+  if (mode === "campagne") {
+    niveauActuel = genererNiveauCampagne(niveauCampagne);
+    rotations = niveauActuel.budget;
+    nbCouleurs = niveauActuel.couleurs;
+    indices = INDICES_CAMPAGNE;
+  } else {
+    niveauActuel = null;
+    rotations = ROTATIONS_DEPART; nbCouleurs = 5;
+    indices = MODES[mode].indicesIllimites ? Infinity : INDICES_DEPART;
+  }
+  record = records[mode] || 0;
+  document.getElementById("btn-nouvelle").textContent =
+    mode === "campagne" ? "Recommencer" : "Nouvelle partie";
   gravite = "bas"; partieFinie = false; enAnimation = false; scoreEnAttente = null;
   majDefilementPermis();
   particules = []; textesFlottants = [];
@@ -1095,7 +1458,7 @@ function nouvellePartie() {
   document.getElementById("form-nom").classList.remove("visible");
   document.getElementById("btn-indice").classList.remove("suggere");
   dernierCoup = Date.now();
-  var grille = nouvelleGrille(nbCouleurs);
+  var grille = mode === "campagne" ? niveauActuel.grille.slice() : nouvelleGrille(nbCouleurs);
   blocs = [];
   for (var y = 0; y < TAILLE; y++) for (var x = 0; x < TAILLE; x++) {
     var v = grille[idx(x, y)];
@@ -1180,23 +1543,87 @@ document.querySelectorAll("button.action[data-dir]").forEach(function (btn) {
 function majSelecteurMode() {
   document.getElementById("mode-facile").setAttribute("aria-pressed", mode === "facile" ? "true" : "false");
   document.getElementById("mode-normal").setAttribute("aria-pressed", mode === "normal" ? "true" : "false");
+  document.getElementById("mode-campagne").setAttribute("aria-pressed", mode === "campagne" ? "true" : "false");
+  document.getElementById("campagne-barre").classList.toggle("visible", mode === "campagne");
+  document.getElementById("jeu-conteneur").classList.toggle("campagne", mode === "campagne");
 }
 function changerMode(nouveauMode) {
   if (nouveauMode === mode) return;
   mode = nouveauMode;
   localStorage.setItem("gravite_mode", mode);
   majSelecteurMode();
-  afficherMessage(mode === "facile" ? "😊 Mode Facile : indices illimités" : "🎯 Mode Normal : 3 indices, +1 par 1000 pts");
+  afficherMessage(mode === "facile" ? "😊 Mode Facile : indices illimités"
+    : mode === "campagne" ? "🗺️ Campagne : vide le tableau!"
+    : "🎯 Mode Normal : 3 indices, +1 par 1000 pts");
   nouvellePartie(); // changer de mode démarre une nouvelle partie
 }
 document.getElementById("mode-facile").addEventListener("click", function () { changerMode("facile"); });
 document.getElementById("mode-normal").addEventListener("click", function () { changerMode("normal"); });
+document.getElementById("mode-campagne").addEventListener("click", function () { changerMode("campagne"); });
 majSelecteurMode();
+
+/* Choix de niveau de campagne : grille 1-25, étoiles, verrouillés grisés */
+var btnNiveaux = document.getElementById("btn-niveaux");
+var panneauNiveaux = document.getElementById("panneau-niveaux");
+var btnFermerNiveaux = document.getElementById("btn-fermer-niveaux");
+function construireGrilleNiveaux() {
+  document.getElementById("niveaux-resume").textContent =
+    "⭐ " + totalEtoiles() + "/" + (NB_NIVEAUX * 3) + " étoiles · " +
+    "niveau débloqué jusqu'au " + progressionCampagne.debloque +
+    ". Vide chaque tableau dans son budget de rotations.";
+  var grilleEl = document.getElementById("grille-niveaux");
+  grilleEl.textContent = "";
+  for (var n = 1; n <= NB_NIVEAUX; n++) {
+    (function (niveau) {
+      var btn = document.createElement("button");
+      var etoiles = progressionCampagne.etoiles[niveau - 1];
+      var verrouille = niveau > progressionCampagne.debloque;
+      btn.innerHTML = (verrouille ? "🔒" : niveau) +
+        '<span class="etoiles">' +
+        (verrouille ? "" : "⭐".repeat(etoiles) + "☆".repeat(3 - etoiles)) + "</span>";
+      btn.disabled = verrouille;
+      if (niveau === niveauCampagne) btn.className = "actuel";
+      btn.setAttribute("aria-label", verrouille
+        ? "Niveau " + niveau + ", verrouillé"
+        : "Niveau " + niveau + ", " + etoiles + " étoile" + (etoiles === 1 ? "" : "s"));
+      btn.addEventListener("click", function () {
+        niveauCampagne = niveau;
+        localStorage.setItem("gravite_campagne_niveau", String(niveau));
+        basculerNiveaux(false);
+        nouvellePartie(); // jeton de génération : protège même en pleine cascade
+      });
+      grilleEl.appendChild(btn);
+    })(n);
+  }
+}
+function basculerNiveaux(ouvrir) {
+  niveauxOuvert = ouvrir;
+  majDefilementPermis();
+  panneauNiveaux.hidden = !ouvrir;
+  btnNiveaux.setAttribute("aria-expanded", ouvrir ? "true" : "false");
+  if (ouvrir) { construireGrilleNiveaux(); btnFermerNiveaux.focus(); }
+  else btnNiveaux.focus();
+}
+btnNiveaux.addEventListener("click", function () { basculerNiveaux(!niveauxOuvert); });
+btnFermerNiveaux.addEventListener("click", function () { basculerNiveaux(false); });
+panneauNiveaux.addEventListener("click", function (e) {
+  if (e.target === panneauNiveaux) basculerNiveaux(false);
+});
+document.getElementById("btn-niveau-suivant").addEventListener("click", function () {
+  if (niveauCampagne < NB_NIVEAUX) {
+    niveauCampagne++;
+    localStorage.setItem("gravite_campagne_niveau", String(niveauCampagne));
+  }
+  nouvellePartie();
+});
+document.getElementById("btn-niveaux-fin").addEventListener("click", function () {
+  basculerNiveaux(true);
+});
 
 document.getElementById("btn-nouvelle").addEventListener("click", nouvellePartie);
 document.getElementById("btn-rejouer").addEventListener("click", nouvellePartie);
 document.getElementById("btn-indice").addEventListener("click", function () {
-  if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert) return;
+  if (enAnimation || partieFinie || instructionsOuvertes || classementOuvert || niveauxOuvert) return;
   if (!MODES[mode].indicesIllimites) {
     if (indices <= 0) return;
     indices--;
@@ -1205,6 +1632,17 @@ document.getElementById("btn-indice").addEventListener("click", function () {
   this.classList.remove("suggere");
   majStats();
   var meilleur = meilleurCoup(grilleActuelle());
+  if (mode === "campagne") {
+    // Indice qui suit une vraie solution si elle tient encore dans le
+    // budget restant; sinon meilleur coup immédiat, dit honnêtement.
+    var solution = resoudreCampagne(grilleActuelle(), rotations, 80000);
+    if (solution && solution.length > 0) {
+      meilleur = { dir: solution[0], total: meilleur.total };
+      afficherMessage("💡 Solution en " + solution.length + " coups : " + DIRS[solution[0]].fleche);
+    } else {
+      afficherMessage("💡 Aucune solution dans le budget : meilleur coup immédiat");
+    }
+  }
   var btn = document.querySelector('button.action[data-dir="' + meilleur.dir + '"]');
   if (btn) {
     btn.classList.add("indice");
@@ -1228,7 +1666,7 @@ var panneauInstructions = document.getElementById("panneau-instructions");
 var btnFermerInstructions = document.getElementById("btn-fermer-instructions");
 function majDefilementPermis() {
   document.documentElement.classList.toggle("defilement-permis",
-    instructionsOuvertes || classementOuvert || partieFinie);
+    instructionsOuvertes || classementOuvert || niveauxOuvert || partieFinie);
 }
 function basculerInstructions(ouvrir) {
   instructionsOuvertes = ouvrir;
@@ -1278,8 +1716,10 @@ var TOUCHES = {
    toucheClavier est déclaré avec l'état du jeu, plus haut. */
 document.addEventListener("keydown", function (e) {
   if (e.target && (e.target.tagName === "INPUT" || e.target.tagName === "TEXTAREA")) return;
-  if (instructionsOuvertes || classementOuvert) {
-    if (e.key === "Escape") { basculerInstructions(false); basculerClassement(false); }
+  if (instructionsOuvertes || classementOuvert || niveauxOuvert) {
+    if (e.key === "Escape") {
+      basculerInstructions(false); basculerClassement(false); basculerNiveaux(false);
+    }
     return;
   }
   if (e.key === "Escape" && toucheClavier) {
@@ -1338,7 +1778,7 @@ setInterval(function () {
 setInterval(function () {
   var btnIndice = document.getElementById("btn-indice");
   var suggerer = MODES[mode].indicesIllimites && !enAnimation && !partieFinie &&
-    !instructionsOuvertes && !classementOuvert && Date.now() - dernierCoup > 12000;
+    !instructionsOuvertes && !classementOuvert && !niveauxOuvert && Date.now() - dernierCoup > 12000;
   btnIndice.classList.toggle("suggere", suggerer);
 }, 500);
 
@@ -1385,8 +1825,8 @@ function armerGardeHistorique() {
 }
 window.addEventListener("popstate", function () {
   var decision = decisionRetour({
-    panneauOuvert: instructionsOuvertes || classementOuvert,
-    partieEnCours: !partieFinie && (score > 0 || rotations < ROTATIONS_DEPART)
+    panneauOuvert: instructionsOuvertes || classementOuvert || niveauxOuvert,
+    partieEnCours: (!partieFinie && (score > 0 || coupsJoues > 0))
       || scoreEnAttente !== null
   }, Date.now(), dernierRetourBloque);
   if (decision === "quitter") {
@@ -1400,6 +1840,7 @@ window.addEventListener("popstate", function () {
   if (decision === "fermer-panneau") {
     if (instructionsOuvertes) basculerInstructions(false);
     if (classementOuvert) basculerClassement(false);
+    if (niveauxOuvert) basculerNiveaux(false);
     return;
   }
   dernierRetourBloque = Date.now();
