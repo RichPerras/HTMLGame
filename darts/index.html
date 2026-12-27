@@ -55,6 +55,7 @@
     border-radius: 50%; pointer-events: none; z-index: 3; display: none;
     box-shadow: 0 0 0 1px rgba(0,0,0,.35) inset;
   }
+  #repere-doigt.annulation { border-color: rgba(255,166,77,.95); border-style: dashed; }
   #hint {
     position: fixed; left: 50%; bottom: calc(64px + env(safe-area-inset-bottom)); transform: translateX(-50%);
     z-index: 4; max-width: 94vw; text-align: center; pointer-events: none;
@@ -89,7 +90,7 @@
     line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
     text-shadow: 0 1px 5px rgba(0,0,0,.9);
   }
-  #apercu-label.trop-mou { border-color: rgba(255,166,77,.85); background: rgba(42,24,8,.8); }
+  #apercu-label.annulation { border-color: rgba(255,166,77,.85); background: rgba(42,24,8,.8); }
   #toast {
     position: fixed; left: 50%; bottom: calc(98px + env(safe-area-inset-bottom));
     transform: translateX(-50%) scale(.92);
@@ -126,7 +127,7 @@
 </style>
 </head>
 <body>
-<div id="scene" aria-label="Zone de jeu 3D : glisse vers le haut pour lancer la fléchette"></div>
+<div id="scene" aria-label="Zone de jeu 3D : lance la fléchette au doigt"></div>
 
 <header>
   <h1>🎯 Darts 3D — 501</h1>
@@ -158,17 +159,17 @@
 
 <div id="barre-bas">
   <span id="flechettes-compte"></span>
-  <button class="btn" id="btn-apercu" aria-pressed="false" title="Afficher où la fléchette planterait si tu relâchais maintenant">👁 Aperçu</button>
+  <button class="btn" id="btn-apercu" aria-pressed="false" title="Activer le viseur stable à puissance maintenue">👁 Aperçu</button>
   <button class="btn" id="btn-recommencer">Recommencer</button>
 </div>
 
 <div class="panneau-fond" id="panneau-info">
   <div class="panneau">
     <h2>Comment jouer</h2>
-    <p><strong>Le lancer :</strong> pose ton doigt sur l’écran, la fléchette se place juste au-dessus pour rester visible : la position de côté de ton doigt, c’est ta visée latérale. Glisse ensuite vers le haut, comme un vrai lancer. La vitesse du glisser donne la force et la hauteur : trop mou, la fléchette tombe sous la cible; trop fort, elle monte. Glisser en diagonale vise aussi à gauche ou à droite.</p>
+    <p><strong>Le lancer sans aperçu :</strong> pose ton doigt sur l’écran, la fléchette se place juste au-dessus pour rester visible : la position de côté de ton doigt, c’est ta visée latérale. Glisse ensuite vers le haut, comme un vrai lancer. La vitesse du glisser donne la force et la hauteur : trop mou, la fléchette tombe sous la cible; trop fort, elle monte. Glisser en diagonale vise aussi à gauche ou à droite.</p>
     <p>Après chaque lancer, la caméra zoome sur le point d’impact, marqué d’un anneau doré, avec le score affiché en gros, par exemple « T20 = 60 ».</p>
-    <p>Le même geste donne le même résultat, à un léger tremblement de main près. Prends ton temps : le tremblement se calme quand tu vises tranquillement.</p>
-    <p><strong>Mode Aperçu :</strong> le bouton « 👁 Aperçu » en bas active ou désactive la prédiction. Quand il est actif et que ton doigt est posé, un marqueur cyan et une trajectoire en pointillés montrent où la fléchette planterait si tu relâchais à cet instant, avec le score prévu. Le lancer est verrouillé sur la prédiction affichée : quand tu relâches, la fléchette plante exactement au marqueur, tremblement de main inclus et figé. Le tout dernier bout de geste après la dernière image affichée ne change donc pas l’impact. Si le geste est trop faible, l’aperçu l’indique au lieu de promettre un lancer. Le choix est mémorisé sur l’appareil.</p>
+    <p>Sans aperçu, le même geste donne le même résultat, à un léger tremblement de main près. Prends ton temps : le tremblement se calme quand tu vises tranquillement.</p>
+    <p><strong>Mode Aperçu :</strong> le bouton « 👁 Aperçu » en bas transforme le geste en viseur stable. Pose ton doigt assez bas : ce point est ton départ. Déplace-le de côté et en hauteur pour viser, puis glisse vers le haut pour charger la puissance selon la distance parcourue depuis le départ. La puissance reste maintenue tant que ton doigt tient, même immobile : le marqueur cyan, la trajectoire en pointillés et le score prévu restent donc stables pendant que tu vises. Relâche pour lancer exactement au marqueur montré; dans ce mode, le tremblement de main est neutralisé. Pour annuler sans utiliser de fléchette, ramène ton doigt près du point de départ ou glisse vers le bas jusqu’à l’indication « Annulation », puis relâche. Le choix du mode est mémorisé sur l’appareil.</p>
     <p><strong>Le 501 :</strong> pars de 501 et descends à exactement 0, en 3 fléchettes par manche. Anneau extérieur = double, anneau du milieu = triple, bull = 25, centre = 50.</p>
     <p>Si tu dépasses, si tu restes à 1, ou si tu arrives à 0 sans un double, c’est un <strong>bust</strong> : la manche est annulée et tu reviens au reste du début de la manche. La sortie doit se faire sur un double, le centre 50 compte comme un double.</p>
     <p>Quand une sortie est possible, une suggestion s’affiche sous le reste.</p>
@@ -414,11 +415,8 @@ function gesteDepuisPoints(points, maintenant, largeur, hauteur, departX) {
   };
 }
 
-// Léger tremblement de main, qui se calme avec le temps de visée. Fonction
-// pure partagée par le vrai lancer et l'aperçu : à geste et instant égaux,
-// la vitesse prédite est celle du lancer. L'amplitude sert à dessiner la
-// zone d'incertitude, puisque le tremblement continue d'évoluer entre
-// l'aperçu affiché et le relâcher réel.
+// Léger tremblement de main du lancer au flick, qui se calme avec le temps
+// de visée. Il n'est pas appliqué en mode Aperçu, où le viseur est stable.
 function appliquerTremblement(vitesse, viseeSecondes, tempsSecondes) {
   var amplitude = 0.05 * Math.exp(-viseeSecondes / 1.6) + 0.008;
   return {
@@ -430,35 +428,55 @@ function appliquerTremblement(vitesse, viseeSecondes, tempsSecondes) {
   };
 }
 
-// Prédiction complète si le geste était relâché maintenant : même départ
-// borné, même vitesse, même tremblement à cet instant, même trajectoire
-// que lancer(). lancable est faux sous le seuil de force du vrai geste.
-function calculerApercu(geste, viseX, viseeSecondes, tempsSecondes) {
-  var vitesseBase = vitesseDepuisGeste(geste);
-  var vitesse = appliquerTremblement(vitesseBase, viseeSecondes, tempsSecondes);
-  var depart = { x: Math.max(-0.3, Math.min(0.3, viseX)), y: DEPART.y, z: DEPART.z };
-  var impact = simulerTrajectoire(depart, vitesse);
+// Mode Aperçu : viseur stable à puissance maintenue. La puissance vient de
+// la distance glissée vers le haut depuis le point de départ, pas de la
+// vitesse du geste : doigt immobile, paramètres et marqueur immobiles.
+// Le tremblement de main est neutralisé dans ce mode, donc l'impact réel
+// au relâcher est exactement celui du marqueur montré.
+var APERCU_SEUIL_ANNULATION_PX = 24;
+var APERCU_COURSE_PUISSANCE = 0.38; // fraction de hauteur d'écran pour 100 %
+
+function calculerApercuMaintenu(departGeste, point, largeur, hauteur, viseX, viseY) {
+  var deplacementHautPx = departGeste.y - point.y;
+  var annule = deplacementHautPx <= APERCU_SEUIL_ANNULATION_PX;
+  var charge = (deplacementHautPx - APERCU_SEUIL_ANNULATION_PX) /
+    (hauteur * APERCU_COURSE_PUISSANCE);
+  charge = Math.max(0, Math.min(1, charge));
+  var vNorm = 0.68 + 1.72 * charge;
+  var vitesse = {
+    // Visée latérale selon la position actuelle du doigt, sans vitesse
+    // diagonale : déplacer le doigt de côté déplace le marqueur de côté.
+    x: (point.x / largeur - 0.5) * 0.35,
+    y: 0.75 + 1.3 * vNorm,
+    z: -(5.5 + 2.2 * vNorm),
+    vNorm: vNorm
+  };
+  var depart = {
+    x: Math.max(-0.3, Math.min(0.3, viseX)),
+    // La hauteur actuelle du doigt ajuste aussi la visée, en douceur pour
+    // ne pas doubler brutalement l'effet de la charge.
+    y: DEPART.y + Math.max(-0.16, Math.min(0.16, (viseY - DEPART.y) * 0.35)),
+    z: DEPART.z
+  };
   return {
-    lancable: vitesseBase.vNorm >= 0.5,
-    vitesseBase: vitesseBase,
+    annule: annule,
+    lancable: !annule,
+    charge: charge,
+    puissancePourcent: Math.round(charge * 100),
+    deplacementHautPx: deplacementHautPx,
     vitesse: vitesse,
     depart: depart,
-    impact: impact,
-    // Incertitude nulle : en mode Aperçu, le lancer réutilise exactement
-    // ces paramètres (vitesse, tremblement figé, départ), donc l'impact
-    // réel est celui du marqueur. Avant, le relâcher recalculait le geste
-    // avec le dernier segment du flick, absent de l'image affichée, et
-    // l'impact réel dépassait l'anneau annoncé de plusieurs centimètres.
-    incertitude: 0
+    impact: simulerTrajectoire(depart, vitesse),
+    incertitude: 0,
+    tremblementNeutralise: true
   };
 }
 
-// Paramètres de lancer verrouillés sur le dernier aperçu affiché, ou null
-// s'il n'y en a pas, s'il est trop vieux ou si l'aperçu disait « trop mou »
-// (dans ce dernier cas, un flick après la dernière image peut encore lancer
-// avec le geste final, comme sans aperçu).
-function parametresVerrouillesApercu(apercu, maintenant) {
-  if (!apercu || !apercu.lancable || maintenant - apercu.t > 150) return null;
+// Paramètres à lancer au relâcher en mode Aperçu : exactement ceux du
+// dernier aperçu affiché, sans expiration temporelle puisque la puissance
+// est maintenue. Null dans la zone d'annulation.
+function parametresApercuMaintenu(apercu) {
+  if (!apercu || apercu.annule || !apercu.lancable) return null;
   return { vitesse: apercu.vitesse, depart: apercu.depart, impact: apercu.impact };
 }
 
@@ -765,7 +783,7 @@ var marqueursImpact = [];
 var apercuActif = false;
 try { apercuActif = localStorage.getItem("darts_apercu") === "1"; } catch (e) {}
 var apercuTexte = "";
-var apercuVerrouille = null; // dernier aperçu affiché, réutilisé au relâcher
+var apercuMaintenu = null; // dernier aperçu stable affiché, réutilisé au relâcher
 var groupeApercu = new THREE.Group();
 var matApercu = new THREE.MeshBasicMaterial({
   color: 0x57e6ff, transparent: true, opacity: 0.95,
@@ -777,16 +795,6 @@ groupeApercu.add(anneauApercu);
 var pointApercu = new THREE.Mesh(new THREE.CircleGeometry(0.0038, 20), matApercu);
 pointApercu.renderOrder = 31;
 groupeApercu.add(pointApercu);
-// Grand anneau d'incertitude, rayon unitaire mis à l'échelle à chaque image.
-var anneauIncertitude = new THREE.Mesh(
-  new THREE.RingGeometry(0.94, 1, 64),
-  new THREE.MeshBasicMaterial({
-    color: 0x57e6ff, transparent: true, opacity: 0.4,
-    depthTest: false, side: THREE.DoubleSide
-  })
-);
-anneauIncertitude.renderOrder = 29;
-groupeApercu.add(anneauIncertitude);
 groupeApercu.visible = false;
 scene.add(groupeApercu);
 var geometrieTrajectoire = new THREE.BufferGeometry();
@@ -857,6 +865,11 @@ function hint(texte) {
   h.textContent = texte;
   h.className = "";
 }
+function texteHintVisee() {
+  return apercuActif
+    ? "Aperçu : glisse ↑, tiens pour viser, relâche."
+    : "Touche l’écran : la fléchette se place au-dessus de ton doigt. Glisse vers le haut pour lancer.";
+}
 
 function nouvelleFlechetteMain() {
   flechetteMain = creerFlechette(COULEURS[etat.lancers.length % 3]);
@@ -898,7 +911,7 @@ function ajouterMarqueurImpact(x, y) {
 }
 
 function cacherApercu() {
-  apercuVerrouille = null;
+  apercuMaintenu = null;
   groupeApercu.visible = false;
   ligneTrajectoire.visible = false;
   var label = el("apercu-label");
@@ -916,33 +929,46 @@ el("btn-apercu").addEventListener("click", function () {
   apercuActif = !apercuActif;
   try { localStorage.setItem("darts_apercu", apercuActif ? "1" : "0"); } catch (e) {}
   majBoutonApercu();
-  if (!apercuActif) cacherApercu();
-  else if (phase === "vise") majApercu(performance.now());
+  if (!apercuActif) {
+    cacherApercu();
+    el("repere-doigt").className = "";
+  } else if (phase === "vise") {
+    majApercu();
+  }
+  if (phase === "pret") hint(texteHintVisee());
 });
 
-// Recalcule et dessine l'aperçu pour l'instant présent, comme si le doigt
-// se relevait maintenant : point de relâcher virtuel à la position actuelle,
-// donc un doigt immobile voit sa force retomber honnêtement.
-function majApercu(maintenant) {
+// Recalcule et dessine le viseur stable. Aucune entrée temporelle : à
+// position de doigt égale, le marqueur est strictement identique d'une
+// image à l'autre, même après une longue visée immobile.
+function majApercu() {
   if (!apercuActif || phase !== "vise" || !points.length || !departGeste) {
     cacherApercu();
     return;
   }
-  var dernier = points[points.length - 1];
-  var pointsRelacher = points.concat([{ x: dernier.x, y: dernier.y, t: maintenant }]);
-  var geste = gesteDepuisPoints(pointsRelacher, maintenant,
-    window.innerWidth, window.innerHeight, departGeste.x);
-  var viseeSecondes = (maintenant - debutVisee) / 1000;
-  var apercu = calculerApercu(geste, viseX, viseeSecondes, maintenant / 1000);
-  apercuVerrouille = {
-    t: maintenant, lancable: apercu.lancable,
-    vitesse: apercu.vitesse, depart: apercu.depart, impact: apercu.impact
-  };
+  var point = points[points.length - 1];
+  var apercu = calculerApercuMaintenu(departGeste, point,
+    window.innerWidth, window.innerHeight, viseX, viseY);
+  apercuMaintenu = apercu;
+  el("repere-doigt").className = apercu.annule ? "annulation" : "";
+
+  var label = el("apercu-label");
+  if (apercu.annule) {
+    groupeApercu.visible = false;
+    ligneTrajectoire.visible = false;
+    var texteAnnulation = "Annulation · glisse ↑ pour charger";
+    if (texteAnnulation !== apercuTexte) {
+      apercuTexte = texteAnnulation;
+      label.textContent = texteAnnulation;
+      label.className = "annulation";
+      label.style.display = "block";
+    }
+    return;
+  }
+
   var impact = apercu.impact;
-  var couleur = apercu.lancable ? 0x57e6ff : 0xffa64d;
-  matApercu.color.setHex(couleur);
-  anneauIncertitude.material.color.setHex(couleur);
-  ligneTrajectoire.material.color.setHex(couleur);
+  matApercu.color.setHex(0x57e6ff);
+  ligneTrajectoire.material.color.setHex(0x57e6ff);
 
   if (impact.type === "mur") {
     groupeApercu.position.set(impact.x, impact.y, 0.035);
@@ -951,13 +977,11 @@ function majApercu(maintenant) {
     groupeApercu.position.set(impact.x, 0.025, impact.z);
     groupeApercu.rotation.set(-Math.PI / 2, 0, 0);
   }
-  var rayon = Math.max(0.006, apercu.incertitude);
-  anneauIncertitude.scale.set(rayon, rayon, 1);
   groupeApercu.visible = true;
 
   var ecartVisuel = {
     x: viseVisuelX - apercu.depart.x,
-    y: viseVisuelY - DEPART.y,
+    y: viseVisuelY - apercu.depart.y,
     z: PLAN_VISEE_Z - DEPART.z
   };
   var pts = pointsTrajectoire(apercu.depart, apercu.vitesse, impact, ecartVisuel, 33);
@@ -972,22 +996,19 @@ function majApercu(maintenant) {
   ligneTrajectoire.visible = true;
 
   var texte;
-  if (!apercu.lancable) {
-    texte = "Aperçu : trop mou — aucun lancer si tu relâches";
-  } else if (impact.type === "plancher") {
-    texte = "Aperçu : dans le plancher";
+  if (impact.type === "plancher") {
+    texte = "Aperçu stable : plancher · puissance " + apercu.puissancePourcent + " %";
   } else {
     var resultat = scoreImpact(impact.x, impact.y - HAUTEUR_CENTRE);
     texte = resultat.points > 0
-      ? "Aperçu : " + resultat.label + " = " + resultat.points
-      : "Aperçu : hors de la cible";
-    texte += " · verrouillé";
+      ? "Aperçu stable : " + resultat.label + " = " + resultat.points
+      : "Aperçu stable : hors de la cible";
+    texte += " · puissance " + apercu.puissancePourcent + " %";
   }
   if (texte !== apercuTexte) {
     apercuTexte = texte;
-    var label = el("apercu-label");
     label.textContent = texte;
-    label.className = apercu.lancable ? "" : "trop-mou";
+    label.className = "";
     label.style.display = "block";
   }
 }
@@ -1002,7 +1023,7 @@ function recommencer() {
   camCibleRegard.copy(CIBLE_BASE);
   el("panneau-fin").className = "panneau-fond";
   nouvelleFlechetteMain();
-  hint("Touche l’écran : la fléchette se place au-dessus de ton doigt. Glisse vers le haut pour lancer.");
+  hint(texteHintVisee());
   majHUD();
 }
 el("btn-recommencer").addEventListener("click", recommencer);
@@ -1027,6 +1048,7 @@ conteneur.addEventListener("pointerdown", function (ev) {
   montrerRepereDoigt(ev.clientX, ev.clientY);
   phase = "vise";
   hint("");
+  if (apercuActif) majApercu();
   try { conteneur.setPointerCapture(ev.pointerId); } catch (e) {}
 });
 conteneur.addEventListener("pointermove", function (ev) {
@@ -1045,25 +1067,38 @@ conteneur.addEventListener("pointermove", function (ev) {
   var visuel = positionFlechetteViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
   viseVisuelX = visuel.x; viseVisuelY = visuel.y;
   montrerRepereDoigt(ev.clientX, ev.clientY);
-  if (apercuActif) majApercu(ev.timeStamp);
+  if (apercuActif) majApercu();
 });
 function montrerRepereDoigt(x, y) {
   var r = el("repere-doigt");
   r.style.display = "block";
   r.style.transform = "translate(" + x + "px," + y + "px)";
 }
-function cacherRepereDoigt() { el("repere-doigt").style.display = "none"; }
+function cacherRepereDoigt() { var r = el("repere-doigt"); r.style.display = "none"; r.className = ""; }
 
-function finGeste(ev, annule) {
+function finGeste(ev, annuleSysteme) {
   if (ev.pointerId !== pointeurActif) return;
   pointeurActif = null;
   cacherRepereDoigt();
-  var verrou = apercuActif ? apercuVerrouille : null;
+  var etatApercu = apercuActif ? apercuMaintenu : null;
   cacherApercu();
   if (phase !== "vise") return;
-  if (annule) {
+  if (annuleSysteme) {
     phase = "pret"; viseX = 0; viseY = 1.18; viseVisuelX = 0; viseVisuelY = 1.18;
-    hint("Touche l’écran : la fléchette se place au-dessus de ton doigt. Glisse vers le haut pour lancer.");
+    hint(texteHintVisee());
+    return;
+  }
+  if (apercuActif) {
+    // Viseur stable : on lance exactement le dernier aperçu affiché.
+    // Le point de relâcher ne recalcule rien, donc aucun dernier segment
+    // de geste ne peut déplacer l'impact hors du marqueur montré.
+    var parametres = parametresApercuMaintenu(etatApercu);
+    if (!parametres) {
+      phase = "pret"; viseX = 0; viseY = 1.18; viseVisuelX = 0; viseVisuelY = 1.18;
+      hint("Lancer annulé — aucune fléchette utilisée.");
+      return;
+    }
+    lancer(parametres.vitesse, { depart: parametres.depart, fige: true });
     return;
   }
   var maintenant = ev.timeStamp;
@@ -1075,15 +1110,6 @@ function finGeste(ev, annule) {
   var geste = gesteDepuisPoints(points, maintenant,
     window.innerWidth, window.innerHeight, departGeste.x);
   var vitesse = vitesseDepuisGeste(geste);
-  // Mode Aperçu : on lance exactement la prédiction affichée, tremblement
-  // figé. Recalculer ici avec le point de relâcher ajoutait le dernier
-  // segment du flick, jamais vu dans l'aperçu, et l'impact réel partait
-  // plusieurs centimètres au-delà du marqueur pendant l'accélération.
-  var parametres = parametresVerrouillesApercu(verrou, maintenant);
-  if (parametres) {
-    lancer(parametres.vitesse, { depart: parametres.depart, fige: true });
-    return;
-  }
   if (vitesse.vNorm < 0.5) {
     phase = "pret";
     viseX = 0; viseY = 1.18; viseVisuelX = 0; viseVisuelY = 1.18;
@@ -1099,12 +1125,12 @@ function lancer(vitesse, options) {
   var gen = generation;
   cacherApercu();
   if (!options || !options.fige) {
-    // Léger tremblement de main, même fonction pure que l'aperçu.
+    // Léger tremblement de main du lancer au flick, sans aperçu.
     var maintenant = performance.now();
     vitesse = appliquerTremblement(vitesse, (maintenant - debutVisee) / 1000, maintenant / 1000);
   }
-  // En mode Aperçu, depart et vitesse sont ceux de la prédiction affichée,
-  // tremblement déjà inclus et figé : impact réel = marqueur montré.
+  // En mode Aperçu, depart et vitesse sont ceux du viseur stable affiché,
+  // tremblement neutralisé : impact réel = marqueur montré.
   var depart = (options && options.depart)
     ? { x: options.depart.x, y: options.depart.y, z: options.depart.z }
     : { x: Math.max(-0.3, Math.min(0.3, viseX)), y: DEPART.y, z: DEPART.z };
@@ -1114,7 +1140,7 @@ function lancer(vitesse, options) {
     // Écart visuel initial (fléchette dessinée au-dessus du doigt) résorbé
     // en ~120 ms : départ, trajectoire et impact calculés ne changent pas,
     // et la fléchette part d'où on la voit, sans saut.
-    ecartVisuel: { x: viseVisuelX - depart.x, y: viseVisuelY - DEPART.y, z: PLAN_VISEE_Z - DEPART.z },
+    ecartVisuel: { x: viseVisuelX - depart.x, y: viseVisuelY - depart.y, z: PLAN_VISEE_Z - DEPART.z },
     tDebut: performance.now(),
     duree: Math.max(0.32, impact.t * 1.55) // léger ralenti pour suivre la fléchette
   };
@@ -1240,12 +1266,13 @@ function boucle(maintenant) {
   dernierTemps = maintenant;
   var t = maintenant / 1000;
 
-  if (phase === "vise" && apercuActif) majApercu(maintenant);
+  if (phase === "vise" && apercuActif) majApercu();
 
   if ((phase === "pret" || phase === "vise") && flechetteMain) {
-    // Tremblement de main visible, qui se calme pendant la visée.
+    // Tremblement de main visible sans aperçu, qui se calme pendant la
+    // visée. En mode Aperçu, il est neutralisé pour un viseur stable.
     var viseeSecondes = (maintenant - debutVisee) / 1000;
-    var amp = 0.011 * Math.exp(-viseeSecondes / 1.6) + 0.0025;
+    var amp = apercuActif ? 0 : 0.011 * Math.exp(-viseeSecondes / 1.6) + 0.0025;
     flechetteMain.position.set(
       viseVisuelX + Math.sin(t * 7.3) * amp,
       viseVisuelY + Math.cos(t * 8.9) * amp * 0.8,
@@ -1331,6 +1358,7 @@ window.addEventListener("popstate", function () {
 });
 
 majBoutonApercu();
+hint(texteHintVisee());
 majHUD();
 </script>
 </body>
