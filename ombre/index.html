@@ -1,0 +1,873 @@
+<!DOCTYPE html>
+<html lang="fr-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#14101f">
+<title>Ombre et lumière — puzzle 3D</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: radial-gradient(120% 90% at 50% 30%, #2b2140 0%, #191126 55%, #0d0918 100%);
+    color: #f5ead2; touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  #scene { position: fixed; inset: 0; }
+  #scene canvas { display: block; }
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 5;
+    display: flex; align-items: center; gap: 6px;
+    padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+    pointer-events: none;
+  }
+  header h1 { font-size: 17px; font-weight: 700; letter-spacing: .02em; text-shadow: 0 1px 6px rgba(0,0,0,.8); flex: 1; white-space: nowrap; overflow: hidden; }
+  .icon-btn {
+    pointer-events: auto; width: 44px; height: 44px; flex: 0 0 44px;
+    border-radius: 50%; border: 1px solid rgba(245,234,210,.35);
+    background: rgba(20,16,31,.55); color: #f5ead2; font-size: 19px;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .icon-btn:active { background: rgba(245,234,210,.25); }
+  #hint {
+    position: fixed; top: calc(58px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    z-index: 4; max-width: 92vw; text-align: center; pointer-events: none;
+    background: rgba(20,16,31,.62); border: 1px solid rgba(245,234,210,.25);
+    border-radius: 999px; padding: 7px 14px; font-size: 13.5px; line-height: 1.35;
+    transition: opacity .6s;
+  }
+  #hint.cache { opacity: 0; }
+  #barre {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, rgba(10,7,18,.78) 38%);
+    pointer-events: none;
+  }
+  #niveau-ligne { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; text-shadow: 0 1px 5px rgba(0,0,0,.9); }
+  #niveau-titre { font-size: 15px; font-weight: 700; }
+  #niveau-nom { font-size: 13.5px; opacity: .85; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #proximite-texte { font-size: 13px; font-style: italic; opacity: .95; white-space: nowrap; }
+  #proximite-fond { height: 10px; border-radius: 999px; background: rgba(245,234,210,.18); overflow: hidden; margin-bottom: 9px; }
+  #proximite {
+    height: 100%; width: 0%; border-radius: 999px;
+    background: linear-gradient(90deg, #7a5fd0, #e8a13a, #ffd94d);
+    transition: width .12s linear;
+  }
+  #proximite.tient { background: #7ee787; }
+  #boutons { display: flex; gap: 8px; }
+  .btn {
+    pointer-events: auto; min-height: 46px; padding: 0 16px; border-radius: 12px;
+    border: 1px solid rgba(245,234,210,.35); background: rgba(20,16,31,.62);
+    color: #f5ead2; font-size: 15px; font-weight: 600; cursor: pointer; flex: 1;
+  }
+  .btn:active { background: rgba(245,234,210,.25); }
+  .btn.principal { background: #e8a13a; border-color: #e8a13a; color: #241503; }
+  #toast {
+    position: fixed; left: 50%; bottom: calc(128px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    z-index: 6; background: rgba(20,16,31,.85); border: 1px solid rgba(245,234,210,.3);
+    border-radius: 999px; padding: 8px 16px; font-size: 14px; opacity: 0; pointer-events: none;
+    transition: opacity .3s; white-space: nowrap; max-width: 94vw;
+  }
+  #toast.visible { opacity: 1; }
+  .panneau-fond {
+    position: fixed; inset: 0; z-index: 10; display: none;
+    align-items: center; justify-content: center; padding: 18px;
+    background: rgba(8,5,15,.66);
+  }
+  .panneau-fond.ouvert { display: flex; }
+  .panneau {
+    width: 100%; max-width: 420px; max-height: 86dvh; overflow-y: auto;
+    background: #211838; border: 1px solid rgba(245,234,210,.3); border-radius: 18px;
+    padding: 22px 20px; box-shadow: 0 18px 50px rgba(0,0,0,.6);
+  }
+  .panneau h2 { font-size: 21px; margin-bottom: 12px; }
+  .panneau p { font-size: 15px; line-height: 1.55; margin-bottom: 10px; }
+  .panneau .btn { width: 100%; margin-top: 10px; flex: none; }
+  #grille-niveaux { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 6px 0 4px; }
+  .niv-btn {
+    min-height: 56px; border-radius: 12px; border: 1px solid rgba(245,234,210,.35);
+    background: rgba(245,234,210,.08); color: #f5ead2; font-size: 17px; font-weight: 700; cursor: pointer;
+  }
+  .niv-btn small { display: block; font-size: 11px; font-weight: 500; opacity: .8; margin-top: 2px; }
+  .niv-btn.actuel { border-color: #ffd94d; background: rgba(255,217,77,.18); }
+  .niv-btn:disabled { opacity: .38; cursor: default; }
+  #erreur {
+    position: fixed; inset: 0; z-index: 20; display: none; padding: 28px;
+    align-items: center; justify-content: center; text-align: center; font-size: 16px; line-height: 1.6;
+    background: #14101f;
+  }
+</style>
+</head>
+<body>
+<div id="scene" aria-label="Zone de jeu 3D : glisse pour tourner l'objet"></div>
+
+<header>
+  <h1>💡 Ombre et lumière</h1>
+  <button class="icon-btn" id="btn-plein-ecran" aria-label="Plein écran" title="Plein écran">⛶</button>
+  <button class="icon-btn" id="btn-son" aria-label="Son" title="Son">🔊</button>
+  <button class="icon-btn" id="btn-info" aria-label="Instructions" title="Instructions">ⓘ</button>
+</header>
+
+<div id="hint">Glisse pour tourner l’objet. Fais entrer son ombre dans le contour doré sur le mur.</div>
+
+<div id="barre">
+  <div id="niveau-ligne">
+    <span id="niveau-titre">Niveau 1/5</span>
+    <span id="niveau-nom"></span>
+    <span id="proximite-texte"></span>
+  </div>
+  <div id="proximite-fond"><div id="proximite"></div></div>
+  <div id="boutons">
+    <button class="btn" id="btn-reset">↺ Recommencer</button>
+    <button class="btn" id="btn-niveaux">🗺️ Niveaux</button>
+  </div>
+</div>
+
+<div id="toast" role="status"></div>
+
+<div class="panneau-fond" id="fond-info">
+  <div class="panneau" role="dialog" aria-label="Instructions">
+    <h2>💡 Comment jouer</h2>
+    <p>Un assemblage de blocs flotte entre la lampe et le mur. Son ombre doit former l’image dessinée en doré sur le mur.</p>
+    <p><strong>Glisse ton doigt</strong> sur l’écran pour tourner l’objet dans tous les sens. La barre du bas te dit si tu chauffes : plus elle se remplit, plus l’ombre approche du contour.</p>
+    <p>Quand l’ombre est bien placée, <strong>tiens-la là un instant</strong> et le niveau est réussi. Si tu lâches tout près du but, l’objet finit de s’aligner tout seul.</p>
+    <p>Au clavier : flèches ou WASD pour tourner, R pour recommencer. Cinq niveaux fixes, aucun hasard — ta progression est sauvegardée sur l’appareil.</p>
+    <button class="btn principal" id="btn-info-fermer">J’ai compris</button>
+  </div>
+</div>
+
+<div class="panneau-fond" id="fond-niveaux">
+  <div class="panneau" role="dialog" aria-label="Choisir un niveau">
+    <h2>🗺️ Niveaux</h2>
+    <div id="grille-niveaux"></div>
+    <button class="btn" id="btn-niveaux-fermer">Fermer</button>
+  </div>
+</div>
+
+<div class="panneau-fond" id="fond-succes">
+  <div class="panneau" role="dialog" aria-label="Niveau réussi">
+    <h2 id="succes-titre">✨ L’ombre est parfaite!</h2>
+    <p id="succes-texte"></p>
+    <button class="btn principal" id="btn-suivant">Niveau suivant →</button>
+    <button class="btn" id="btn-rejouer">Rejouer ce niveau</button>
+  </div>
+</div>
+
+<div id="erreur"><p>Impossible de charger le moteur 3D (Three.js). Vérifie ta connexion, puis recharge la page.</p></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+/* ============================================================
+   Ombre et lumière — puzzle 3D
+   Un assemblage de cubes entre une lampe et un mur : tourne-le
+   jusqu'à ce que son ombre remplisse le contour doré.
+   Chaque niveau est fixe : la silhouette cible est une grille de
+   pixels, les cubes sont empilés en profondeur derrière chaque
+   pixel, donc à l'orientation solution l'ombre (lumière
+   directionnelle, rayons parallèles) reproduit la grille exacte.
+   ============================================================ */
+
+// === LOGIQUE PURE (testable sans navigateur) ===
+var DEG = Math.PI / 180;
+
+var NIVEAUX = [
+  { nom: "Le cœur", tolerance: 14, couchesMax: 2, solution: [28, -46, 12],
+    palette: [0xe2543e, 0xc93b2a, 0xf07a5f, 0xa82e20],
+    grille: [
+      ".#.#.",
+      "#####",
+      "#####",
+      ".###.",
+      "..#.."
+    ] },
+  { nom: "L’étoile", tolerance: 11, couchesMax: 3, solution: [-42, 58, -18],
+    palette: [0xe8a13a, 0xd9822b, 0xf5c15c, 0xb96a1e],
+    grille: [
+      "...#...",
+      "...#...",
+      ".#####.",
+      "..###..",
+      ".##.##.",
+      "##...##"
+    ] },
+  { nom: "La maison", tolerance: 9, couchesMax: 3, solution: [45, -60, 20],
+    palette: [0x4f9dd8, 0x3574ad, 0x77bce8, 0x2a5c8a],
+    grille: [
+      "...#...",
+      "..###..",
+      ".#####.",
+      "#######",
+      ".#####.",
+      ".##.##.",
+      ".#####."
+    ] },
+  { nom: "La fusée", tolerance: 7.5, couchesMax: 4, solution: [-68, 88, -30],
+    palette: [0x9b6dd6, 0x7a4fb8, 0xbb93e8, 0x5f3a94],
+    grille: [
+      "...#...",
+      "..###..",
+      "..#.#..",
+      "..###..",
+      ".#####.",
+      ".#####.",
+      "##.#.##",
+      "#.....#"
+    ] },
+  { nom: "Le chat", tolerance: 6, couchesMax: 4, solution: [105, -120, 55],
+    palette: [0x3fbfae, 0x2a9a8a, 0x6fd8c8, 0x1f7a6c],
+    grille: [
+      "#.....#",
+      "##...##",
+      "#######",
+      "#.#.#.#",
+      "#######",
+      ".#####.",
+      "..###.."
+    ] }
+];
+
+function qIdentite() { return { x: 0, y: 0, z: 0, w: 1 }; }
+function qAxe(ax, ay, az, angleRad) {
+  var s = Math.sin(angleRad / 2);
+  return { x: ax * s, y: ay * s, z: az * s, w: Math.cos(angleRad / 2) };
+}
+// q = a ∘ b : applique b, puis a (convention Three.js)
+function qMul(a, b) {
+  return {
+    x: a.w * b.x + a.x * b.w + a.y * b.z - a.z * b.y,
+    y: a.w * b.y - a.x * b.z + a.y * b.w + a.z * b.x,
+    z: a.w * b.z + a.x * b.y - a.y * b.x + a.z * b.w,
+    w: a.w * b.w - a.x * b.x - a.y * b.y - a.z * b.z
+  };
+}
+function qInverse(q) { return { x: -q.x, y: -q.y, z: -q.z, w: q.w }; }
+// Euler en degrés : q = qY ∘ qX ∘ qZ
+function qEulerDeg(x, y, z) {
+  return qMul(qAxe(0, 1, 0, y * DEG), qMul(qAxe(1, 0, 0, x * DEG), qAxe(0, 0, 1, z * DEG)));
+}
+function qAngleDeg(a, b) {
+  var d = Math.abs(a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w);
+  return 2 * Math.acos(Math.min(1, d)) / DEG;
+}
+function qSlerp(a, b, t) {
+  var d = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+  var bb = b;
+  if (d < 0) { bb = { x: -b.x, y: -b.y, z: -b.z, w: -b.w }; d = -d; }
+  if (d > 0.9995) {
+    var r = { x: a.x + t * (bb.x - a.x), y: a.y + t * (bb.y - a.y),
+              z: a.z + t * (bb.z - a.z), w: a.w + t * (bb.w - a.w) };
+    var n = Math.sqrt(r.x*r.x + r.y*r.y + r.z*r.z + r.w*r.w);
+    return { x: r.x/n, y: r.y/n, z: r.z/n, w: r.w/n };
+  }
+  var theta = Math.acos(Math.min(1, d)), s = Math.sin(theta);
+  var wa = Math.sin((1 - t) * theta) / s, wb = Math.sin(t * theta) / s;
+  return { x: wa*a.x + wb*bb.x, y: wa*a.y + wb*bb.y, z: wa*a.z + wb*bb.z, w: wa*a.w + wb*bb.w };
+}
+
+// Orientations qui donnent la bonne ombre. Les grilles sont symétriques
+// gauche-droite : retourner l'objet de 180° autour de l'axe vertical
+// donne la même silhouette en miroir, donc c'est aussi une solution.
+function solutionsNiveau(niveau) {
+  var q = qEulerDeg(niveau.solution[0], niveau.solution[1], niveau.solution[2]);
+  return [q, qMul(q, qAxe(0, 1, 0, Math.PI))];
+}
+function distanceDeg(qActuel, niveau) {
+  var sols = solutionsNiveau(niveau);
+  return Math.min(qAngleDeg(qActuel, sols[0]), qAngleDeg(qActuel, sols[1]));
+}
+function solutionLaPlusProche(qActuel, niveau) {
+  var sols = solutionsNiveau(niveau);
+  return qAngleDeg(qActuel, sols[0]) <= qAngleDeg(qActuel, sols[1]) ? sols[0] : sols[1];
+}
+function proximite(distance) { return Math.max(0, Math.min(1, 1 - distance / 130)); }
+
+// Cellules pleines de la grille, coordonnées centrées (en unités de cellule)
+function cellulesNiveau(niveau) {
+  var lignes = niveau.grille, rows = lignes.length, cols = lignes[0].length, cellules = [];
+  for (var r = 0; r < rows; r++)
+    for (var c = 0; c < cols; c++)
+      if (lignes[r][c] === "#")
+        cellules.push({ col: c, row: r, x: c - (cols - 1) / 2, y: (rows - 1) / 2 - r });
+  return cellules;
+}
+// Contour de la silhouette : segments du bord de l'union des cellules
+function contourNiveau(niveau) {
+  var lignes = niveau.grille, rows = lignes.length, cols = lignes[0].length, segments = [];
+  function plein(c, r) { return r >= 0 && r < rows && c >= 0 && c < cols && lignes[r][c] === "#"; }
+  for (var r = 0; r < rows; r++) for (var c = 0; c < cols; c++) {
+    if (!plein(c, r)) continue;
+    var x0 = c - cols / 2, x1 = x0 + 1, y1 = rows / 2 - r, y0 = y1 - 1;
+    if (!plein(c, r - 1)) segments.push([x0, y1, x1, y1]);
+    if (!plein(c, r + 1)) segments.push([x0, y0, x1, y0]);
+    if (!plein(c - 1, r)) segments.push([x0, y0, x0, y1]);
+    if (!plein(c + 1, r)) segments.push([x1, y0, x1, y1]);
+  }
+  return segments;
+}
+// Cubes de l'assemblage : derrière chaque pixel, une colonne de cubes
+// en profondeur (déterministe). Tous les cubes d'une colonne partagent
+// le même (x, y) : leur ombre reste dans le pixel, quelle que soit la
+// profondeur. C'est ce qui rend la silhouette exacte à la solution.
+function cubesNiveau(niveau, indexNiveau) {
+  var cubes = [], cellules = cellulesNiveau(niveau);
+  cellules.forEach(function (cell) {
+    var h = ((cell.col * 73856093) ^ (cell.row * 19349663) ^ ((indexNiveau + 1) * 83492791)) >>> 0;
+    var couches = 1 + (h % niveau.couchesMax);
+    var decalage = ((h >> 4) % 3) - 1; // colonne décalée de -1, 0 ou +1 en profondeur
+    for (var i = 0; i < couches; i++) {
+      cubes.push({
+        x: cell.x, y: cell.y,
+        z: (decalage + i - (couches - 1) / 2) * 0.92,
+        couleur: (h >> (6 + i * 2)) % niveau.palette.length
+      });
+    }
+  });
+  return cubes;
+}
+// Géométrie de la scène : lampe en haut à gauche, ombre en bas à droite
+// sur le mur, pour que l'objet ne cache pas sa propre ombre.
+var CENTRE_OBJET = { x: -0.8, y: 0.9, z: 0 };
+var MUR_Z = -4;
+// Direction des rayons (normalisée), de la lampe vers l'objet puis le mur
+var DIR_LUMIERE = (function () {
+  var d = { x: 3.6, y: -4.6, z: -6.5 };
+  var n = Math.sqrt(d.x*d.x + d.y*d.y + d.z*d.z);
+  return { x: d.x/n, y: d.y/n, z: d.z/n };
+})();
+// Base orthonormée de l'assemblage à la solution : l'axe local z pointe
+// vers la lampe, donc chaque colonne de cubes est alignée sur un rayon
+// et projette un seul pixel, quelle que soit sa profondeur.
+function baseAlignement() {
+  var w = { x: -DIR_LUMIERE.x, y: -DIR_LUMIERE.y, z: -DIR_LUMIERE.z };
+  var u = { x: -DIR_LUMIERE.z, y: 0, z: DIR_LUMIERE.x };
+  var nu = Math.sqrt(u.x*u.x + u.z*u.z); u.x /= nu; u.z /= nu;
+  var v = { x: w.y*u.z - w.z*u.y, y: w.z*u.x - w.x*u.z, z: w.x*u.y - w.y*u.x };
+  return { u: u, v: v, w: w };
+}
+// Point local de l'assemblage (unités monde, orientation solution) -> monde
+function pointMondeSolution(lx, ly, lz) {
+  var b = baseAlignement();
+  return {
+    x: CENTRE_OBJET.x + lx*b.u.x + ly*b.v.x + lz*b.w.x,
+    y: CENTRE_OBJET.y + lx*b.u.y + ly*b.v.y + lz*b.w.y,
+    z: CENTRE_OBJET.z + lx*b.u.z + ly*b.v.z + lz*b.w.z
+  };
+}
+// Projection d'un point monde sur le mur, le long des rayons de la lampe
+function projeterSurMur(pt) {
+  var t = (MUR_Z - pt.z) / DIR_LUMIERE.z;
+  return { x: pt.x + DIR_LUMIERE.x * t, y: pt.y + DIR_LUMIERE.y * t, z: MUR_Z };
+}
+// === FIN LOGIQUE PURE ===
+
+// ---------- État et progression ----------
+var CLE_PROGRESSION = "ombre-lumiere-progress-v1";
+var CLE_SON = "ombre-lumiere-son";
+function chargerProgression() {
+  try {
+    var p = JSON.parse(localStorage.getItem(CLE_PROGRESSION) || "null");
+    if (p && typeof p.debloque === "number") return p;
+  } catch (e) { /* stockage indisponible : on joue sans sauvegarde */ }
+  return { debloque: 1, reussis: [], meilleurs: {} };
+}
+var progression = chargerProgression();
+function sauverProgression() {
+  try { localStorage.setItem(CLE_PROGRESSION, JSON.stringify(progression)); } catch (e) {}
+}
+var sonActif = true;
+try { sonActif = localStorage.getItem(CLE_SON) !== "0"; } catch (e) {}
+
+var niveauIndex = 0;
+for (var i0 = 0; i0 < NIVEAUX.length; i0++) {
+  if (progression.reussis.indexOf(i0) === -1 && i0 < progression.debloque) { niveauIndex = i0; break; }
+  niveauIndex = Math.min(progression.debloque, NIVEAUX.length) - 1;
+}
+var qActuel = qIdentite();      // orientation contrôlée par le joueur
+var generation = 0;             // invalide les animations d'un niveau remplacé
+var enSucces = false, enAlignement = false;
+var tempsMaintien = 0;          // temps passé dans la tolérance
+var debutNiveau = null, rotationTotale = 0;
+var dernierPalierSon = -1;
+
+// ---------- Sons rétro Web Audio ----------
+var contexteAudio = null;
+function bip(frequence, duree, delai, volume) {
+  if (!sonActif) return;
+  try {
+    if (!contexteAudio) contexteAudio = new (window.AudioContext || window.webkitAudioContext)();
+    if (contexteAudio.state === "suspended") contexteAudio.resume();
+    var t = contexteAudio.currentTime + (delai || 0);
+    var osc = contexteAudio.createOscillator(), gain = contexteAudio.createGain();
+    osc.type = "triangle"; osc.frequency.value = frequence;
+    gain.gain.setValueAtTime(volume || 0.12, t);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t + duree);
+    osc.connect(gain); gain.connect(contexteAudio.destination);
+    osc.start(t); osc.stop(t + duree + 0.02);
+  } catch (e) { /* pas d'audio : le jeu continue en silence */ }
+}
+function sonSucces() { [523, 659, 784, 1047].forEach(function (f, i) { bip(f, 0.35, i * 0.11, 0.14); }); }
+
+// ---------- Scène Three.js ----------
+if (typeof THREE === "undefined") {
+  document.getElementById("erreur").style.display = "flex";
+  throw new Error("Three.js non chargé");
+}
+var conteneur = document.getElementById("scene");
+var renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.outputEncoding = THREE.sRGBEncoding;
+conteneur.appendChild(renderer.domElement);
+
+var scene = new THREE.Scene();
+var camera = new THREE.PerspectiveCamera(55, 1, 0.1, 100);
+
+// Mur qui reçoit l'ombre
+var mur = new THREE.Mesh(
+  new THREE.PlaneGeometry(12, 14),
+  new THREE.MeshStandardMaterial({ color: 0xf3e2c2, roughness: 0.95, metalness: 0 })
+);
+mur.position.set(0, -0.5, MUR_Z);
+mur.receiveShadow = true;
+scene.add(mur);
+// Cadre doré autour de la zone de projection
+var cadre = new THREE.LineSegments(
+  new THREE.EdgesGeometry(new THREE.PlaneGeometry(4.9, 4.9)),
+  new THREE.LineBasicMaterial({ color: 0xc9a24d, transparent: true, opacity: 0.55 })
+);
+var centreOmbre = projeterSurMur(CENTRE_OBJET);
+cadre.position.set(centreOmbre.x, centreOmbre.y, -3.97);
+scene.add(cadre);
+// Sol sombre
+var sol = new THREE.Mesh(
+  new THREE.PlaneGeometry(30, 16),
+  new THREE.MeshStandardMaterial({ color: 0x241a38, roughness: 1 })
+);
+sol.rotation.x = -Math.PI / 2;
+sol.position.set(0, -5.4, 1);
+sol.receiveShadow = true;
+scene.add(sol);
+
+// Lumière principale : directionnelle (rayons parallèles) le long de -Z,
+// pour que l'ombre soit la projection exacte de la silhouette.
+var lampe = new THREE.DirectionalLight(0xfff1d6, 1.25);
+lampe.position.set(
+  CENTRE_OBJET.x - DIR_LUMIERE.x * 10,
+  CENTRE_OBJET.y - DIR_LUMIERE.y * 10,
+  CENTRE_OBJET.z - DIR_LUMIERE.z * 10);
+lampe.castShadow = true;
+lampe.shadow.mapSize.set(2048, 2048);
+lampe.shadow.camera.left = -6; lampe.shadow.camera.right = 6;
+lampe.shadow.camera.top = 6; lampe.shadow.camera.bottom = -6;
+lampe.shadow.camera.near = 2; lampe.shadow.camera.far = 20;
+lampe.shadow.bias = -0.0004;
+lampe.shadow.radius = 2;
+lampe.target.position.set(CENTRE_OBJET.x, CENTRE_OBJET.y, CENTRE_OBJET.z);
+scene.add(lampe);
+scene.add(lampe.target);
+scene.add(new THREE.AmbientLight(0xffe8c0, 0.38));
+var appoint = new THREE.PointLight(0xffd9a0, 0.55, 40);
+appoint.position.set(4, 3, 8);
+scene.add(appoint);
+
+// Lampe visible, suspendue en haut à gauche
+var groupeLampe = new THREE.Group();
+var cordon = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.02, 0.02, 3, 6),
+  new THREE.MeshBasicMaterial({ color: 0x0d0918 })
+);
+cordon.position.y = 1.7;
+groupeLampe.add(cordon);
+var abatJour = new THREE.Mesh(
+  new THREE.ConeGeometry(0.55, 0.6, 24, 1, true),
+  new THREE.MeshStandardMaterial({ color: 0x2a2140, roughness: 0.6, side: THREE.DoubleSide })
+);
+groupeLampe.add(abatJour);
+var ampoule = new THREE.Mesh(
+  new THREE.SphereGeometry(0.2, 18, 14),
+  new THREE.MeshBasicMaterial({ color: 0xffe9b0 })
+);
+ampoule.position.y = -0.28;
+groupeLampe.add(ampoule);
+groupeLampe.position.set(CENTRE_OBJET.x - DIR_LUMIERE.x * 7.2, CENTRE_OBJET.y - DIR_LUMIERE.y * 7.2, CENTRE_OBJET.z - DIR_LUMIERE.z * 7.2);
+scene.add(groupeLampe);
+
+// Poussière dans le faisceau
+var nbPoussiere = 220, posPoussiere = new Float32Array(nbPoussiere * 3);
+for (var ip = 0; ip < nbPoussiere; ip++) {
+  posPoussiere[ip * 3] = (Math.random() - 0.5) * 9;
+  posPoussiere[ip * 3 + 1] = (Math.random() - 0.5) * 8;
+  posPoussiere[ip * 3 + 2] = -3.5 + Math.random() * 7;
+}
+var geoPoussiere = new THREE.BufferGeometry();
+geoPoussiere.setAttribute("position", new THREE.BufferAttribute(posPoussiere, 3));
+var poussiere = new THREE.Points(geoPoussiere, new THREE.PointsMaterial({
+  color: 0xffe9b0, size: 0.045, transparent: true, opacity: 0.5, depthWrite: false
+}));
+scene.add(poussiere);
+
+// Groupes : extérieur = rotation du joueur, intérieur = décalage fixe
+// (inverse de la solution), pour que l'assemblage ait l'air abstrait
+// au départ et ne révèle sa silhouette qu'à la bonne orientation.
+var groupeExterieur = new THREE.Group();
+groupeExterieur.position.set(CENTRE_OBJET.x, CENTRE_OBJET.y, CENTRE_OBJET.z);
+var groupeInterieur = new THREE.Group();
+groupeExterieur.add(groupeInterieur);
+scene.add(groupeExterieur);
+var groupeCible = new THREE.Group();
+scene.add(groupeCible);
+
+function viderGroupe(g) {
+  while (g.children.length) {
+    var enfant = g.children.pop();
+    if (enfant.geometry) enfant.geometry.dispose();
+    if (enfant.material) enfant.material.dispose();
+    g.remove(enfant);
+  }
+}
+function appliquerQuaternion(groupe, q) { groupe.quaternion.set(q.x, q.y, q.z, q.w); }
+
+function construireNiveau(index) {
+  var niveau = NIVEAUX[index];
+  var cols = niveau.grille[0].length, rows = niveau.grille.length;
+  var cellule = 3.5 / Math.max(cols, rows);
+  viderGroupe(groupeInterieur);
+  viderGroupe(groupeCible);
+  var geoCube = new THREE.BoxGeometry(cellule * 0.94, cellule * 0.94, cellule * 0.94);
+  cubesNiveau(niveau, index).forEach(function (cube) {
+    var mesh = new THREE.Mesh(geoCube, new THREE.MeshStandardMaterial({
+      color: niveau.palette[cube.couleur], roughness: 0.55, metalness: 0.08, flatShading: true
+    }));
+    mesh.position.set(cube.x * cellule, cube.y * cellule, cube.z * cellule);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    groupeInterieur.add(mesh);
+  });
+  // Silhouette cible sur le mur : la grille projetée le long des rayons,
+  // exactement là où l'ombre tombera à la solution. Remplissage doré
+  // translucide + contour.
+  var sommets = [];
+  cellulesNiveau(niveau).forEach(function (cell) {
+    var coins = [[-0.5,-0.5],[0.5,-0.5],[0.5,0.5],[-0.5,-0.5],[0.5,0.5],[-0.5,0.5]];
+    coins.forEach(function (c) {
+      var pt = projeterSurMur(pointMondeSolution((cell.x + c[0]) * cellule, (cell.y + c[1]) * cellule, 0));
+      sommets.push(pt.x, pt.y, -3.96);
+    });
+  });
+  var geoCible = new THREE.BufferGeometry();
+  geoCible.setAttribute("position", new THREE.BufferAttribute(new Float32Array(sommets), 3));
+  groupeCible.add(new THREE.Mesh(geoCible, new THREE.MeshBasicMaterial({
+    color: 0xffc94d, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide
+  })));
+  var points = [];
+  contourNiveau(niveau).forEach(function (s) {
+    [0, 2].forEach(function (k) {
+      var pt = projeterSurMur(pointMondeSolution(s[k] * cellule, s[k + 1] * cellule, 0));
+      points.push(pt.x, pt.y, -3.95);
+    });
+  });
+  var geoContour = new THREE.BufferGeometry();
+  geoContour.setAttribute("position", new THREE.BufferAttribute(new Float32Array(points), 3));
+  groupeCible.add(new THREE.LineSegments(geoContour,
+    new THREE.LineBasicMaterial({ color: 0xffd94d, transparent: true, opacity: 0.95 })));
+  // À la solution (rotation extérieure = qSol), l'assemblage doit être
+  // aligné sur l'axe de la lampe : intérieur = qSol^-1 ∘ alignement.
+  var base = baseAlignement();
+  var matrice = new THREE.Matrix4().makeBasis(
+    new THREE.Vector3(base.u.x, base.u.y, base.u.z),
+    new THREE.Vector3(base.v.x, base.v.y, base.v.z),
+    new THREE.Vector3(base.w.x, base.w.y, base.w.z));
+  var qAlign = new THREE.Quaternion().setFromRotationMatrix(matrice);
+  var qSol = solutionsNiveau(niveau)[0];
+  appliquerQuaternion(groupeInterieur,
+    qMul(qInverse(qSol), { x: qAlign.x, y: qAlign.y, z: qAlign.z, w: qAlign.w }));
+}
+
+// Particules de réussite
+var particules = null;
+function lancerParticules() {
+  var n = 260, pos = new Float32Array(n * 3), vit = [];
+  for (var i = 0; i < n; i++) {
+    pos[i * 3] = centreOmbre.x + (Math.random() - 0.5) * 3.2;
+    pos[i * 3 + 1] = centreOmbre.y + (Math.random() - 0.5) * 3.2;
+    pos[i * 3 + 2] = -3.4;
+    vit.push([(Math.random() - 0.5) * 2.4, Math.random() * 3.2 + 1, Math.random() * 2.4 + 0.6]);
+  }
+  var geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  var points = new THREE.Points(geo, new THREE.PointsMaterial({
+    color: 0xffd94d, size: 0.09, transparent: true, opacity: 1, depthWrite: false
+  }));
+  scene.add(points);
+  particules = { points: points, vitesses: vit, age: 0 };
+}
+
+// ---------- Interface ----------
+var el = function (id) { return document.getElementById(id); };
+var toastTimer = null;
+function toast(message) {
+  var t = el("toast");
+  t.textContent = message;
+  t.classList.add("visible");
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.classList.remove("visible"); }, 2400);
+}
+function panneauOuvert() {
+  return document.querySelector(".panneau-fond.ouvert") !== null;
+}
+function ouvrirPanneau(id) { el(id).classList.add("ouvert"); }
+function fermerPanneaux() {
+  document.querySelectorAll(".panneau-fond").forEach(function (p) { p.classList.remove("ouvert"); });
+}
+function majBarre(distance) {
+  var niveau = NIVEAUX[niveauIndex];
+  var barre = el("proximite");
+  barre.style.width = Math.round(proximite(distance) * 100) + "%";
+  barre.classList.toggle("tient", distance <= niveau.tolerance);
+  var texte;
+  if (enSucces) texte = "✨ Réussi!";
+  else if (distance <= niveau.tolerance) texte = "Tiens-la là…";
+  else if (distance <= niveau.tolerance * 2.2) texte = "Presque!";
+  else if (distance <= 25) texte = "Ça chauffe 🔥";
+  else if (distance <= 50) texte = "Tu te rapproches";
+  else if (distance <= 85) texte = "L’ombre est loin…";
+  else texte = "À l’opposé!";
+  el("proximite-texte").textContent = texte;
+}
+function majTitre() {
+  el("niveau-titre").textContent = "Niveau " + (niveauIndex + 1) + "/" + NIVEAUX.length;
+  el("niveau-nom").textContent = NIVEAUX[niveauIndex].nom;
+  el("hint").classList.toggle("cache", niveauIndex !== 0 || progression.reussis.length > 0);
+}
+function construireGrilleNiveaux() {
+  var grille = el("grille-niveaux");
+  grille.innerHTML = "";
+  NIVEAUX.forEach(function (niveau, i) {
+    var b = document.createElement("button");
+    b.className = "niv-btn" + (i === niveauIndex ? " actuel" : "");
+    var verrouille = i >= progression.debloque;
+    var fait = progression.reussis.indexOf(i) !== -1;
+    b.innerHTML = (verrouille ? "🔒" : (i + 1)) + "<small>" +
+      (verrouille ? "verrouillé" : (fait ? "✓ " : "") + niveau.nom.replace(/^(Le|La|L’)\s*/, "")) + "</small>";
+    b.disabled = verrouille;
+    b.addEventListener("click", function () { fermerPanneaux(); chargerNiveau(i); });
+    grille.appendChild(b);
+  });
+}
+
+function chargerNiveau(index) {
+  generation++;
+  niveauIndex = index;
+  qActuel = qIdentite();
+  enSucces = false; enAlignement = false;
+  tempsMaintien = 0; debutNiveau = null; rotationTotale = 0; dernierPalierSon = -1;
+  if (particules) { scene.remove(particules.points); particules = null; }
+  construireNiveau(index);
+  appliquerQuaternion(groupeExterieur, qActuel);
+  majTitre();
+  majBarre(distanceDeg(qActuel, NIVEAUX[index]));
+}
+
+function reussir() {
+  enSucces = true;
+  var gen = generation;
+  var secondes = debutNiveau ? Math.max(1, Math.round((performance.now() - debutNiveau) / 1000)) : 0;
+  if (progression.reussis.indexOf(niveauIndex) === -1) progression.reussis.push(niveauIndex);
+  progression.debloque = Math.max(progression.debloque, Math.min(NIVEAUX.length, niveauIndex + 2));
+  var meilleur = progression.meilleurs[niveauIndex];
+  if (!meilleur || secondes < meilleur) progression.meilleurs[niveauIndex] = secondes;
+  sauverProgression();
+  sonSucces();
+  lancerParticules();
+  if (navigator.vibrate) navigator.vibrate(60);
+  var dernier = niveauIndex === NIVEAUX.length - 1;
+  el("succes-titre").textContent = dernier ? "🏆 Tous les niveaux réussis!" : "✨ L’ombre est parfaite!";
+  el("succes-texte").textContent =
+    NIVEAUX[niveauIndex].nom + " révélé en " + secondes + " s" +
+    (meilleur && secondes >= meilleur ? " (record : " + meilleur + " s)" : " — nouveau record!") +
+    (dernier ? " Tu as dompté la lumière." : "");
+  el("btn-suivant").textContent = dernier ? "Recommencer la série ↺" : "Niveau suivant →";
+  majBarre(0);
+  setTimeout(function () { if (gen === generation && enSucces) ouvrirPanneau("fond-succes"); }, 750);
+}
+
+// Alignement doux quand on lâche tout près du but
+function tenterAlignement() {
+  var niveau = NIVEAUX[niveauIndex];
+  var distance = distanceDeg(qActuel, niveau);
+  if (enSucces || distance <= niveau.tolerance || distance > Math.max(12, niveau.tolerance * 1.9)) return;
+  enAlignement = true;
+  var gen = generation, depart = qActuel, cible = solutionLaPlusProche(qActuel, niveau), t0 = performance.now();
+  (function pas() {
+    if (gen !== generation) { enAlignement = false; return; }
+    var t = Math.min(1, (performance.now() - t0) / 380);
+    var e = 1 - Math.pow(1 - t, 3);
+    qActuel = qSlerp(depart, cible, e);
+    appliquerQuaternion(groupeExterieur, qActuel);
+    if (t < 1) requestAnimationFrame(pas);
+    else enAlignement = false;
+  })();
+}
+
+function tourner(dx, dy) {
+  if (enSucces || enAlignement || panneauOuvert()) return;
+  if (!debutNiveau) debutNiveau = performance.now();
+  var distance = distanceDeg(qActuel, NIVEAUX[niveauIndex]);
+  // Près du but, on tourne plus finement pour pouvoir s'arrêter juste.
+  var sensibilite = 0.0062 * (0.35 + 0.65 * Math.min(1, distance / 55));
+  var q = qMul(qAxe(0, 1, 0, dx * sensibilite), qAxe(1, 0, 0, dy * sensibilite));
+  qActuel = qMul(q, qActuel);
+  rotationTotale += Math.sqrt(dx * dx + dy * dy) * sensibilite / DEG;
+  appliquerQuaternion(groupeExterieur, qActuel);
+  el("hint").classList.add("cache");
+  var palier = Math.floor(proximite(distanceDeg(qActuel, NIVEAUX[niveauIndex])) * 8);
+  if (palier > dernierPalierSon && palier >= 4) bip(440 + palier * 70, 0.09, 0, 0.05);
+  dernierPalierSon = palier;
+}
+
+// ---------- Entrées : tactile, souris, clavier ----------
+var pointeur = null;
+conteneur.addEventListener("pointerdown", function (e) {
+  if (panneauOuvert() || enSucces) return;
+  pointeur = { id: e.pointerId, x: e.clientX, y: e.clientY };
+  conteneur.setPointerCapture(e.pointerId);
+});
+conteneur.addEventListener("pointermove", function (e) {
+  if (!pointeur || e.pointerId !== pointeur.id) return;
+  var dx = e.clientX - pointeur.x, dy = e.clientY - pointeur.y;
+  pointeur.x = e.clientX; pointeur.y = e.clientY;
+  tourner(dx, dy);
+});
+function finPointeur(e) {
+  if (!pointeur || e.pointerId !== pointeur.id) return;
+  pointeur = null;
+  tenterAlignement();
+}
+conteneur.addEventListener("pointerup", finPointeur);
+conteneur.addEventListener("pointercancel", finPointeur);
+document.addEventListener("touchmove", function (e) {
+  if (!panneauOuvert()) e.preventDefault();
+}, { passive: false });
+
+document.addEventListener("keydown", function (e) {
+  if (e.key === "Escape") { fermerPanneaux(); return; }
+  if (panneauOuvert() || enSucces) return;
+  var pas = 26;
+  if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") tourner(-pas, 0);
+  else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") tourner(pas, 0);
+  else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") tourner(0, -pas);
+  else if (e.key === "ArrowDown" || e.key === "s" || e.key === "S") tourner(0, pas);
+  else if (e.key === "r" || e.key === "R") chargerNiveau(niveauIndex);
+  else return;
+  e.preventDefault();
+});
+document.addEventListener("keyup", function () { tenterAlignement(); });
+
+// ---------- Boutons ----------
+el("btn-reset").addEventListener("click", function () { bip(330, 0.1, 0, 0.07); chargerNiveau(niveauIndex); });
+el("btn-niveaux").addEventListener("click", function () { construireGrilleNiveaux(); ouvrirPanneau("fond-niveaux"); });
+el("btn-niveaux-fermer").addEventListener("click", fermerPanneaux);
+el("btn-info").addEventListener("click", function () { ouvrirPanneau("fond-info"); });
+el("btn-info-fermer").addEventListener("click", fermerPanneaux);
+el("btn-suivant").addEventListener("click", function () {
+  fermerPanneaux();
+  chargerNiveau(niveauIndex === NIVEAUX.length - 1 ? 0 : niveauIndex + 1);
+});
+el("btn-rejouer").addEventListener("click", function () { fermerPanneaux(); chargerNiveau(niveauIndex); });
+document.querySelectorAll(".panneau-fond").forEach(function (fond) {
+  fond.addEventListener("click", function (e) { if (e.target === fond && fond.id !== "fond-succes") fermerPanneaux(); });
+});
+function majBoutonSon() { el("btn-son").textContent = sonActif ? "🔊" : "🔇"; }
+el("btn-son").addEventListener("click", function () {
+  sonActif = !sonActif;
+  try { localStorage.setItem(CLE_SON, sonActif ? "1" : "0"); } catch (e) {}
+  majBoutonSon();
+  if (sonActif) bip(660, 0.12, 0, 0.08);
+});
+majBoutonSon();
+el("btn-plein-ecran").addEventListener("click", function () {
+  if (document.fullscreenElement) { document.exitFullscreen(); return; }
+  var cible = document.documentElement;
+  var demande = cible.requestFullscreen && cible.requestFullscreen({ navigationUI: "hide" });
+  if (demande && demande.catch) demande.catch(function () {
+    if (cible.requestFullscreen) cible.requestFullscreen().catch(function () {
+      toast("Plein écran non disponible ici");
+    });
+  });
+});
+
+// Geste retour Android : le premier retour ferme un panneau ou avertit,
+// le deuxième en moins de 2,5 s quitte vraiment.
+var dernierRetour = 0;
+try { history.pushState({ ombre: true }, ""); } catch (e) {}
+window.addEventListener("popstate", function () {
+  var maintenant = performance.now();
+  if (panneauOuvert()) {
+    fermerPanneaux();
+    try { history.pushState({ ombre: true }, ""); } catch (e) {}
+    return;
+  }
+  if (maintenant - dernierRetour < 2500) { history.back(); return; }
+  dernierRetour = maintenant;
+  try { history.pushState({ ombre: true }, ""); } catch (e) {}
+  toast("↩️ Encore un retour pour quitter");
+});
+
+// ---------- Redimensionnement et boucle (indépendante du Hz) ----------
+function redimensionner() {
+  var w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  if (camera.aspect < 0.75) camera.position.set(1.7, 1.7, 12.4);
+  else if (camera.aspect < 1.15) camera.position.set(1.6, 1.6, 11);
+  else camera.position.set(1.5, 1.5, 9.8);
+  camera.lookAt(0.1, -0.55, -0.9);
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", redimensionner);
+window.addEventListener("orientationchange", function () { setTimeout(redimensionner, 60); });
+
+chargerNiveau(niveauIndex);
+redimensionner();
+
+var dernierTemps = performance.now();
+function boucle(maintenant) {
+  requestAnimationFrame(boucle);
+  var dt = Math.min(0.05, (maintenant - dernierTemps) / 1000);
+  dernierTemps = maintenant;
+  var t = maintenant / 1000;
+  // Poussière qui dérive lentement, ampoule qui respire à peine
+  poussiere.rotation.y = t * 0.012;
+  poussiere.position.y = Math.sin(t * 0.25) * 0.12;
+  ampoule.material.color.setHSL(0.11, 0.85, 0.82 + Math.sin(t * 7) * 0.015);
+  if (particules) {
+    particules.age += dt;
+    var pos = particules.points.geometry.attributes.position;
+    for (var i = 0; i < particules.vitesses.length; i++) {
+      var v = particules.vitesses[i];
+      v[1] -= 3.4 * dt;
+      pos.array[i * 3] += v[0] * dt;
+      pos.array[i * 3 + 1] += v[1] * dt;
+      pos.array[i * 3 + 2] += v[2] * dt;
+    }
+    pos.needsUpdate = true;
+    particules.points.material.opacity = Math.max(0, 1 - particules.age / 1.8);
+    if (particules.age > 1.8) { scene.remove(particules.points); particules = null; }
+  }
+  // Validation : tenir l'ombre dans la tolérance un court instant
+  var distance = distanceDeg(qActuel, NIVEAUX[niveauIndex]);
+  if (!enSucces && distance <= NIVEAUX[niveauIndex].tolerance) {
+    tempsMaintien += dt;
+    if (tempsMaintien >= 0.65) reussir();
+  } else {
+    tempsMaintien = 0;
+  }
+  majBarre(distance);
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(boucle);
+</script>
+</body>
+</html>
