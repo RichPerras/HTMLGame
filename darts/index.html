@@ -168,7 +168,7 @@
     <p><strong>Le lancer :</strong> pose ton doigt sur l’écran, la fléchette se place juste au-dessus pour rester visible : la position de côté de ton doigt, c’est ta visée latérale. Glisse ensuite vers le haut, comme un vrai lancer. La vitesse du glisser donne la force et la hauteur : trop mou, la fléchette tombe sous la cible; trop fort, elle monte. Glisser en diagonale vise aussi à gauche ou à droite.</p>
     <p>Après chaque lancer, la caméra zoome sur le point d’impact, marqué d’un anneau doré, avec le score affiché en gros, par exemple « T20 = 60 ».</p>
     <p>Le même geste donne le même résultat, à un léger tremblement de main près. Prends ton temps : le tremblement se calme quand tu vises tranquillement.</p>
-    <p><strong>Mode Aperçu :</strong> le bouton « 👁 Aperçu » en bas active ou désactive la prédiction. Quand il est actif et que ton doigt est posé, un marqueur cyan et une trajectoire en pointillés montrent où la fléchette planterait si tu relâchais à cet instant, avec le score prévu. C’est approximatif à cause du tremblement de main : le grand anneau montre la zone d’incertitude, qui rétrécit quand tu vises tranquillement. Si le geste est trop faible, l’aperçu l’indique au lieu de promettre un lancer. Le choix est mémorisé sur l’appareil.</p>
+    <p><strong>Mode Aperçu :</strong> le bouton « 👁 Aperçu » en bas active ou désactive la prédiction. Quand il est actif et que ton doigt est posé, un marqueur cyan et une trajectoire en pointillés montrent où la fléchette planterait si tu relâchais à cet instant, avec le score prévu. Le lancer est verrouillé sur la prédiction affichée : quand tu relâches, la fléchette plante exactement au marqueur, tremblement de main inclus et figé. Le tout dernier bout de geste après la dernière image affichée ne change donc pas l’impact. Si le geste est trop faible, l’aperçu l’indique au lieu de promettre un lancer. Le choix est mémorisé sur l’appareil.</p>
     <p><strong>Le 501 :</strong> pars de 501 et descends à exactement 0, en 3 fléchettes par manche. Anneau extérieur = double, anneau du milieu = triple, bull = 25, centre = 50.</p>
     <p>Si tu dépasses, si tu restes à 1, ou si tu arrives à 0 sans un double, c’est un <strong>bust</strong> : la manche est annulée et tu reviens au reste du début de la manche. La sortie doit se faire sur un double, le centre 50 compte comme un double.</p>
     <p>Quand une sortie est possible, une suggestion s’affiche sous le reste.</p>
@@ -444,10 +444,22 @@ function calculerApercu(geste, viseX, viseeSecondes, tempsSecondes) {
     vitesse: vitesse,
     depart: depart,
     impact: impact,
-    // Borne du déplacement que le tremblement peut encore causer d'ici
-    // l'impact : amplitude horizontale et verticale combinées.
-    incertitude: vitesse.amplitude * impact.t * 1.28
+    // Incertitude nulle : en mode Aperçu, le lancer réutilise exactement
+    // ces paramètres (vitesse, tremblement figé, départ), donc l'impact
+    // réel est celui du marqueur. Avant, le relâcher recalculait le geste
+    // avec le dernier segment du flick, absent de l'image affichée, et
+    // l'impact réel dépassait l'anneau annoncé de plusieurs centimètres.
+    incertitude: 0
   };
+}
+
+// Paramètres de lancer verrouillés sur le dernier aperçu affiché, ou null
+// s'il n'y en a pas, s'il est trop vieux ou si l'aperçu disait « trop mou »
+// (dans ce dernier cas, un flick après la dernière image peut encore lancer
+// avec le geste final, comme sans aperçu).
+function parametresVerrouillesApercu(apercu, maintenant) {
+  if (!apercu || !apercu.lancable || maintenant - apercu.t > 150) return null;
+  return { vitesse: apercu.vitesse, depart: apercu.depart, impact: apercu.impact };
 }
 
 // Points de la trajectoire à dessiner, du départ à l'impact. L'écart visuel
@@ -753,6 +765,7 @@ var marqueursImpact = [];
 var apercuActif = false;
 try { apercuActif = localStorage.getItem("darts_apercu") === "1"; } catch (e) {}
 var apercuTexte = "";
+var apercuVerrouille = null; // dernier aperçu affiché, réutilisé au relâcher
 var groupeApercu = new THREE.Group();
 var matApercu = new THREE.MeshBasicMaterial({
   color: 0x57e6ff, transparent: true, opacity: 0.95,
@@ -885,6 +898,7 @@ function ajouterMarqueurImpact(x, y) {
 }
 
 function cacherApercu() {
+  apercuVerrouille = null;
   groupeApercu.visible = false;
   ligneTrajectoire.visible = false;
   var label = el("apercu-label");
@@ -920,6 +934,10 @@ function majApercu(maintenant) {
     window.innerWidth, window.innerHeight, departGeste.x);
   var viseeSecondes = (maintenant - debutVisee) / 1000;
   var apercu = calculerApercu(geste, viseX, viseeSecondes, maintenant / 1000);
+  apercuVerrouille = {
+    t: maintenant, lancable: apercu.lancable,
+    vitesse: apercu.vitesse, depart: apercu.depart, impact: apercu.impact
+  };
   var impact = apercu.impact;
   var couleur = apercu.lancable ? 0x57e6ff : 0xffa64d;
   matApercu.color.setHex(couleur);
@@ -963,7 +981,7 @@ function majApercu(maintenant) {
     texte = resultat.points > 0
       ? "Aperçu : " + resultat.label + " = " + resultat.points
       : "Aperçu : hors de la cible";
-    texte += " · approx. ±" + Math.max(1, Math.round(apercu.incertitude * 1000)) + " mm";
+    texte += " · verrouillé";
   }
   if (texte !== apercuTexte) {
     apercuTexte = texte;
@@ -1000,7 +1018,7 @@ conteneur.addEventListener("pointerdown", function (ev) {
   if (phase !== "pret" || pointeurActif !== null) return;
   if (ev.clientX < 18 || ev.clientX > window.innerWidth - 18) return; // bord : geste système
   pointeurActif = ev.pointerId;
-  points = [{ x: ev.clientX, y: ev.clientY, t: performance.now() }];
+  points = [{ x: ev.clientX, y: ev.clientY, t: ev.timeStamp }];
   departGeste = { x: ev.clientX, y: ev.clientY };
   var visee = positionViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
   viseX = visee.x; viseY = visee.y;
@@ -1013,13 +1031,21 @@ conteneur.addEventListener("pointerdown", function (ev) {
 });
 conteneur.addEventListener("pointermove", function (ev) {
   if (ev.pointerId !== pointeurActif || phase !== "vise") return;
-  points.push({ x: ev.clientX, y: ev.clientY, t: performance.now() });
-  if (points.length > 40) points.shift();
+  // Événements coalescés et horodatages réels : sans eux, le dernier
+  // segment du flick est perdu ou daté à l'exécution du gestionnaire,
+  // et la vitesse calculée ne correspond plus au geste.
+  var echantillons = (ev.getCoalescedEvents && ev.getCoalescedEvents().length)
+    ? ev.getCoalescedEvents() : [ev];
+  echantillons.forEach(function (e) {
+    points.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
+  });
+  if (points.length > 120) points.splice(0, points.length - 120);
   var visee = positionViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
   viseX = visee.x; viseY = visee.y;
   var visuel = positionFlechetteViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
   viseVisuelX = visuel.x; viseVisuelY = visuel.y;
   montrerRepereDoigt(ev.clientX, ev.clientY);
+  if (apercuActif) majApercu(ev.timeStamp);
 });
 function montrerRepereDoigt(x, y) {
   var r = el("repere-doigt");
@@ -1032,6 +1058,7 @@ function finGeste(ev, annule) {
   if (ev.pointerId !== pointeurActif) return;
   pointeurActif = null;
   cacherRepereDoigt();
+  var verrou = apercuActif ? apercuVerrouille : null;
   cacherApercu();
   if (phase !== "vise") return;
   if (annule) {
@@ -1039,11 +1066,24 @@ function finGeste(ev, annule) {
     hint("Touche l’écran : la fléchette se place au-dessus de ton doigt. Glisse vers le haut pour lancer.");
     return;
   }
-  var maintenant = performance.now();
+  var maintenant = ev.timeStamp;
+  var viseeFin = positionViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseX = viseeFin.x; viseY = viseeFin.y;
+  var visuelFin = positionFlechetteViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseVisuelX = visuelFin.x; viseVisuelY = visuelFin.y;
   points.push({ x: ev.clientX, y: ev.clientY, t: maintenant });
   var geste = gesteDepuisPoints(points, maintenant,
     window.innerWidth, window.innerHeight, departGeste.x);
   var vitesse = vitesseDepuisGeste(geste);
+  // Mode Aperçu : on lance exactement la prédiction affichée, tremblement
+  // figé. Recalculer ici avec le point de relâcher ajoutait le dernier
+  // segment du flick, jamais vu dans l'aperçu, et l'impact réel partait
+  // plusieurs centimètres au-delà du marqueur pendant l'accélération.
+  var parametres = parametresVerrouillesApercu(verrou, maintenant);
+  if (parametres) {
+    lancer(parametres.vitesse, { depart: parametres.depart, fige: true });
+    return;
+  }
   if (vitesse.vNorm < 0.5) {
     phase = "pret";
     viseX = 0; viseY = 1.18; viseVisuelX = 0; viseVisuelY = 1.18;
@@ -1055,14 +1095,19 @@ function finGeste(ev, annule) {
 conteneur.addEventListener("pointerup", function (ev) { finGeste(ev, false); });
 conteneur.addEventListener("pointercancel", function (ev) { finGeste(ev, true); });
 
-function lancer(vitesse) {
+function lancer(vitesse, options) {
   var gen = generation;
   cacherApercu();
-  // Léger tremblement de main, même fonction pure que l'aperçu.
-  var maintenant = performance.now();
-  vitesse = appliquerTremblement(vitesse, (maintenant - debutVisee) / 1000, maintenant / 1000);
-
-  var depart = { x: Math.max(-0.3, Math.min(0.3, viseX)), y: DEPART.y, z: DEPART.z };
+  if (!options || !options.fige) {
+    // Léger tremblement de main, même fonction pure que l'aperçu.
+    var maintenant = performance.now();
+    vitesse = appliquerTremblement(vitesse, (maintenant - debutVisee) / 1000, maintenant / 1000);
+  }
+  // En mode Aperçu, depart et vitesse sont ceux de la prédiction affichée,
+  // tremblement déjà inclus et figé : impact réel = marqueur montré.
+  var depart = (options && options.depart)
+    ? { x: options.depart.x, y: options.depart.y, z: options.depart.z }
+    : { x: Math.max(-0.3, Math.min(0.3, viseX)), y: DEPART.y, z: DEPART.z };
   var impact = simulerTrajectoire(depart, vitesse);
   vol = {
     depart: depart, vitesse: vitesse, impact: impact,
