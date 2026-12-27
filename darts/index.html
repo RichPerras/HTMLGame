@@ -70,7 +70,7 @@
     background: linear-gradient(transparent, rgba(16,10,5,.8) 40%);
     pointer-events: none;
   }
-  #flechettes-compte { font-size: 13.5px; opacity: .92; text-shadow: 0 1px 5px rgba(0,0,0,.9); flex: 1; }
+  #flechettes-compte { font-size: 13px; opacity: .92; text-shadow: 0 1px 5px rgba(0,0,0,.9); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .btn {
     pointer-events: auto; min-height: 46px; padding: 0 16px; border-radius: 12px;
     border: 1px solid rgba(243,231,207,.35); background: rgba(28,19,12,.62);
@@ -78,6 +78,18 @@
   }
   .btn:active { background: rgba(243,231,207,.25); }
   .btn.principal { background: #c0272d; border-color: #c0272d; color: #fff5e6; }
+  #btn-apercu { padding: 0 13px; white-space: nowrap; }
+  #btn-apercu.actif { background: #57e6ff; border-color: #57e6ff; color: #10222a; }
+  #apercu-label {
+    position: fixed; left: 50%; bottom: calc(64px + env(safe-area-inset-bottom));
+    transform: translateX(-50%); z-index: 6; display: none;
+    max-width: 94vw; text-align: center; pointer-events: none;
+    background: rgba(8,28,36,.78); border: 1px solid rgba(87,230,255,.75);
+    border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 700;
+    line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 5px rgba(0,0,0,.9);
+  }
+  #apercu-label.trop-mou { border-color: rgba(255,166,77,.85); background: rgba(42,24,8,.8); }
   #toast {
     position: fixed; left: 50%; bottom: calc(98px + env(safe-area-inset-bottom));
     transform: translateX(-50%) scale(.92);
@@ -139,12 +151,14 @@
 </div>
 
 <div id="repere-doigt"></div>
+<div id="apercu-label"></div>
 <div id="hint">Touche l’écran : la fléchette se place au-dessus de ton doigt. Glisse vers le haut pour lancer.</div>
 
 <div id="toast"><div class="gros"></div><div class="detail"></div></div>
 
 <div id="barre-bas">
   <span id="flechettes-compte"></span>
+  <button class="btn" id="btn-apercu" aria-pressed="false" title="Afficher où la fléchette planterait si tu relâchais maintenant">👁 Aperçu</button>
   <button class="btn" id="btn-recommencer">Recommencer</button>
 </div>
 
@@ -154,6 +168,7 @@
     <p><strong>Le lancer :</strong> pose ton doigt sur l’écran, la fléchette se place juste au-dessus pour rester visible : la position de côté de ton doigt, c’est ta visée latérale. Glisse ensuite vers le haut, comme un vrai lancer. La vitesse du glisser donne la force et la hauteur : trop mou, la fléchette tombe sous la cible; trop fort, elle monte. Glisser en diagonale vise aussi à gauche ou à droite.</p>
     <p>Après chaque lancer, la caméra zoome sur le point d’impact, marqué d’un anneau doré, avec le score affiché en gros, par exemple « T20 = 60 ».</p>
     <p>Le même geste donne le même résultat, à un léger tremblement de main près. Prends ton temps : le tremblement se calme quand tu vises tranquillement.</p>
+    <p><strong>Mode Aperçu :</strong> le bouton « 👁 Aperçu » en bas active ou désactive la prédiction. Quand il est actif et que ton doigt est posé, un marqueur cyan et une trajectoire en pointillés montrent où la fléchette planterait si tu relâchais à cet instant, avec le score prévu. C’est approximatif à cause du tremblement de main : le grand anneau montre la zone d’incertitude, qui rétrécit quand tu vises tranquillement. Si le geste est trop faible, l’aperçu l’indique au lieu de promettre un lancer. Le choix est mémorisé sur l’appareil.</p>
     <p><strong>Le 501 :</strong> pars de 501 et descends à exactement 0, en 3 fléchettes par manche. Anneau extérieur = double, anneau du milieu = triple, bull = 25, centre = 50.</p>
     <p>Si tu dépasses, si tu restes à 1, ou si tu arrives à 0 sans un double, c’est un <strong>bust</strong> : la manche est annulée et tu reviens au reste du début de la manche. La sortie doit se faire sur un double, le centre 50 compte comme un double.</p>
     <p>Quand une sortie est possible, une suggestion s’affiche sous le reste.</p>
@@ -381,6 +396,78 @@ function simulerTrajectoire(depart, vitesse) {
     }
   }
   return { type: "plancher", x: p.x, y: p.y, z: p.z, t: t };
+}
+
+// Geste calculé exactement comme au relâcher : vitesse sur les derniers
+// ~110 ms. points se termine par le point de relâcher, réel ou virtuel
+// (aperçu pendant que le doigt est encore posé).
+function gesteDepuisPoints(points, maintenant, largeur, hauteur, departX) {
+  var recents = points.filter(function (p) { return maintenant - p.t <= 110; });
+  if (recents.length < 2) recents = points.slice(-2);
+  var premier = recents[0], dernier = recents[recents.length - 1];
+  var dt = Math.max(16, dernier.t - premier.t) / 1000;
+  return {
+    vxPx: (dernier.x - premier.x) / dt,
+    vyPx: (dernier.y - premier.y) / dt,
+    largeur: largeur, hauteur: hauteur,
+    departXNorm: departX / largeur - 0.5
+  };
+}
+
+// Léger tremblement de main, qui se calme avec le temps de visée. Fonction
+// pure partagée par le vrai lancer et l'aperçu : à geste et instant égaux,
+// la vitesse prédite est celle du lancer. L'amplitude sert à dessiner la
+// zone d'incertitude, puisque le tremblement continue d'évoluer entre
+// l'aperçu affiché et le relâcher réel.
+function appliquerTremblement(vitesse, viseeSecondes, tempsSecondes) {
+  var amplitude = 0.05 * Math.exp(-viseeSecondes / 1.6) + 0.008;
+  return {
+    x: vitesse.x + Math.sin(tempsSecondes * 7.3) * amplitude,
+    y: vitesse.y + Math.cos(tempsSecondes * 8.9) * amplitude * 0.8,
+    z: vitesse.z,
+    vNorm: vitesse.vNorm,
+    amplitude: amplitude
+  };
+}
+
+// Prédiction complète si le geste était relâché maintenant : même départ
+// borné, même vitesse, même tremblement à cet instant, même trajectoire
+// que lancer(). lancable est faux sous le seuil de force du vrai geste.
+function calculerApercu(geste, viseX, viseeSecondes, tempsSecondes) {
+  var vitesseBase = vitesseDepuisGeste(geste);
+  var vitesse = appliquerTremblement(vitesseBase, viseeSecondes, tempsSecondes);
+  var depart = { x: Math.max(-0.3, Math.min(0.3, viseX)), y: DEPART.y, z: DEPART.z };
+  var impact = simulerTrajectoire(depart, vitesse);
+  return {
+    lancable: vitesseBase.vNorm >= 0.5,
+    vitesseBase: vitesseBase,
+    vitesse: vitesse,
+    depart: depart,
+    impact: impact,
+    // Borne du déplacement que le tremblement peut encore causer d'ici
+    // l'impact : amplitude horizontale et verticale combinées.
+    incertitude: vitesse.amplitude * impact.t * 1.28
+  };
+}
+
+// Points de la trajectoire à dessiner, du départ à l'impact. L'écart visuel
+// initial (fléchette dessinée au-dessus du doigt) se résorbe en ~120 ms de
+// temps réel, comme pendant le vol ralenti, donc la courbe part de la
+// fléchette visible et rejoint la trajectoire calculée.
+function pointsTrajectoire(depart, vitesse, impact, ecartVisuel, nombre) {
+  var points = [];
+  var n = nombre || 33;
+  for (var i = 0; i < n; i++) {
+    var t = impact.t * i / (n - 1);
+    var resorption = Math.max(0, 1 - (t * 1.55) / 0.12);
+    resorption *= resorption;
+    points.push({
+      x: depart.x + vitesse.x * t + ecartVisuel.x * resorption,
+      y: depart.y + vitesse.y * t - 0.5 * GRAVITE * t * t + ecartVisuel.y * resorption,
+      z: depart.z + vitesse.z * t + ecartVisuel.z * resorption
+    });
+  }
+  return points;
 }
 
 /* LOGIQUE PURE FIN */
@@ -662,6 +749,43 @@ flechetteMain.scale.setScalar(1.15);
 scene.add(flechetteMain);
 var flechettesPlantees = [];
 var marqueursImpact = [];
+// Mode Aperçu : désactivé par défaut pour garder le défi, choix mémorisé.
+var apercuActif = false;
+try { apercuActif = localStorage.getItem("darts_apercu") === "1"; } catch (e) {}
+var apercuTexte = "";
+var groupeApercu = new THREE.Group();
+var matApercu = new THREE.MeshBasicMaterial({
+  color: 0x57e6ff, transparent: true, opacity: 0.95,
+  depthTest: false, side: THREE.DoubleSide
+});
+var anneauApercu = new THREE.Mesh(new THREE.RingGeometry(0.017, 0.023, 40), matApercu);
+anneauApercu.renderOrder = 30;
+groupeApercu.add(anneauApercu);
+var pointApercu = new THREE.Mesh(new THREE.CircleGeometry(0.0038, 20), matApercu);
+pointApercu.renderOrder = 31;
+groupeApercu.add(pointApercu);
+// Grand anneau d'incertitude, rayon unitaire mis à l'échelle à chaque image.
+var anneauIncertitude = new THREE.Mesh(
+  new THREE.RingGeometry(0.94, 1, 64),
+  new THREE.MeshBasicMaterial({
+    color: 0x57e6ff, transparent: true, opacity: 0.4,
+    depthTest: false, side: THREE.DoubleSide
+  })
+);
+anneauIncertitude.renderOrder = 29;
+groupeApercu.add(anneauIncertitude);
+groupeApercu.visible = false;
+scene.add(groupeApercu);
+var geometrieTrajectoire = new THREE.BufferGeometry();
+geometrieTrajectoire.setAttribute("position", new THREE.BufferAttribute(new Float32Array(33 * 3), 3));
+var ligneTrajectoire = new THREE.Line(geometrieTrajectoire, new THREE.LineDashedMaterial({
+  color: 0x57e6ff, transparent: true, opacity: 0.8,
+  dashSize: 0.035, gapSize: 0.025, depthTest: false
+}));
+ligneTrajectoire.renderOrder = 28;
+ligneTrajectoire.visible = false;
+ligneTrajectoire.frustumCulled = false;
+scene.add(ligneTrajectoire);
 // Pointe de la fléchette dans son repère local (voir creerFlechette) :
 // cône centré à z=-0,085, longueur 0,035, donc apex à z=-0,1025.
 var POINTE_LOCALE = new THREE.Vector3(0, 0, -0.1025);
@@ -760,8 +884,99 @@ function ajouterMarqueurImpact(x, y) {
   return groupe;
 }
 
+function cacherApercu() {
+  groupeApercu.visible = false;
+  ligneTrajectoire.visible = false;
+  var label = el("apercu-label");
+  label.style.display = "none";
+  apercuTexte = "";
+}
+
+function majBoutonApercu() {
+  var b = el("btn-apercu");
+  b.className = "btn" + (apercuActif ? " actif" : "");
+  b.setAttribute("aria-pressed", apercuActif ? "true" : "false");
+  b.textContent = apercuActif ? "👁 Aperçu ✓" : "👁 Aperçu";
+}
+el("btn-apercu").addEventListener("click", function () {
+  apercuActif = !apercuActif;
+  try { localStorage.setItem("darts_apercu", apercuActif ? "1" : "0"); } catch (e) {}
+  majBoutonApercu();
+  if (!apercuActif) cacherApercu();
+  else if (phase === "vise") majApercu(performance.now());
+});
+
+// Recalcule et dessine l'aperçu pour l'instant présent, comme si le doigt
+// se relevait maintenant : point de relâcher virtuel à la position actuelle,
+// donc un doigt immobile voit sa force retomber honnêtement.
+function majApercu(maintenant) {
+  if (!apercuActif || phase !== "vise" || !points.length || !departGeste) {
+    cacherApercu();
+    return;
+  }
+  var dernier = points[points.length - 1];
+  var pointsRelacher = points.concat([{ x: dernier.x, y: dernier.y, t: maintenant }]);
+  var geste = gesteDepuisPoints(pointsRelacher, maintenant,
+    window.innerWidth, window.innerHeight, departGeste.x);
+  var viseeSecondes = (maintenant - debutVisee) / 1000;
+  var apercu = calculerApercu(geste, viseX, viseeSecondes, maintenant / 1000);
+  var impact = apercu.impact;
+  var couleur = apercu.lancable ? 0x57e6ff : 0xffa64d;
+  matApercu.color.setHex(couleur);
+  anneauIncertitude.material.color.setHex(couleur);
+  ligneTrajectoire.material.color.setHex(couleur);
+
+  if (impact.type === "mur") {
+    groupeApercu.position.set(impact.x, impact.y, 0.035);
+    groupeApercu.rotation.set(0, 0, 0);
+  } else {
+    groupeApercu.position.set(impact.x, 0.025, impact.z);
+    groupeApercu.rotation.set(-Math.PI / 2, 0, 0);
+  }
+  var rayon = Math.max(0.006, apercu.incertitude);
+  anneauIncertitude.scale.set(rayon, rayon, 1);
+  groupeApercu.visible = true;
+
+  var ecartVisuel = {
+    x: viseVisuelX - apercu.depart.x,
+    y: viseVisuelY - DEPART.y,
+    z: PLAN_VISEE_Z - DEPART.z
+  };
+  var pts = pointsTrajectoire(apercu.depart, apercu.vitesse, impact, ecartVisuel, 33);
+  var positions = geometrieTrajectoire.attributes.position.array;
+  pts.forEach(function (pt, i) {
+    positions[i * 3] = pt.x;
+    positions[i * 3 + 1] = pt.y;
+    positions[i * 3 + 2] = pt.z;
+  });
+  geometrieTrajectoire.attributes.position.needsUpdate = true;
+  ligneTrajectoire.computeLineDistances();
+  ligneTrajectoire.visible = true;
+
+  var texte;
+  if (!apercu.lancable) {
+    texte = "Aperçu : trop mou — aucun lancer si tu relâches";
+  } else if (impact.type === "plancher") {
+    texte = "Aperçu : dans le plancher";
+  } else {
+    var resultat = scoreImpact(impact.x, impact.y - HAUTEUR_CENTRE);
+    texte = resultat.points > 0
+      ? "Aperçu : " + resultat.label + " = " + resultat.points
+      : "Aperçu : hors de la cible";
+    texte += " · approx. ±" + Math.max(1, Math.round(apercu.incertitude * 1000)) + " mm";
+  }
+  if (texte !== apercuTexte) {
+    apercuTexte = texte;
+    var label = el("apercu-label");
+    label.textContent = texte;
+    label.className = apercu.lancable ? "" : "trop-mou";
+    label.style.display = "block";
+  }
+}
+
 function recommencer() {
   generation++;
+  cacherApercu();
   nettoyerPlantees();
   if (flechetteMain && flechetteMain.parent) scene.remove(flechetteMain);
   etat = etatInitial501();
@@ -817,6 +1032,7 @@ function finGeste(ev, annule) {
   if (ev.pointerId !== pointeurActif) return;
   pointeurActif = null;
   cacherRepereDoigt();
+  cacherApercu();
   if (phase !== "vise") return;
   if (annule) {
     phase = "pret"; viseX = 0; viseY = 1.18; viseVisuelX = 0; viseVisuelY = 1.18;
@@ -825,18 +1041,8 @@ function finGeste(ev, annule) {
   }
   var maintenant = performance.now();
   points.push({ x: ev.clientX, y: ev.clientY, t: maintenant });
-  // Vitesse sur les derniers ~110 ms du geste.
-  var recents = points.filter(function (p) { return maintenant - p.t <= 110; });
-  if (recents.length < 2) recents = points.slice(-2);
-  var premier = recents[0], dernier = recents[recents.length - 1];
-  var dt = Math.max(16, dernier.t - premier.t) / 1000;
-  var vxPx = (dernier.x - premier.x) / dt;
-  var vyPx = (dernier.y - premier.y) / dt;
-  var geste = {
-    vxPx: vxPx, vyPx: vyPx,
-    largeur: window.innerWidth, hauteur: window.innerHeight,
-    departXNorm: departGeste.x / window.innerWidth - 0.5
-  };
+  var geste = gesteDepuisPoints(points, maintenant,
+    window.innerWidth, window.innerHeight, departGeste.x);
   var vitesse = vitesseDepuisGeste(geste);
   if (vitesse.vNorm < 0.5) {
     phase = "pret";
@@ -851,12 +1057,10 @@ conteneur.addEventListener("pointercancel", function (ev) { finGeste(ev, true); 
 
 function lancer(vitesse) {
   var gen = generation;
-  // Léger tremblement de main, qui se calme avec le temps de visée.
-  var viseeSecondes = (performance.now() - debutVisee) / 1000;
-  var amplitude = 0.05 * Math.exp(-viseeSecondes / 1.6) + 0.008;
-  var t = performance.now() / 1000;
-  vitesse.x += Math.sin(t * 7.3) * amplitude;
-  vitesse.y += Math.cos(t * 8.9) * amplitude * 0.8;
+  cacherApercu();
+  // Léger tremblement de main, même fonction pure que l'aperçu.
+  var maintenant = performance.now();
+  vitesse = appliquerTremblement(vitesse, (maintenant - debutVisee) / 1000, maintenant / 1000);
 
   var depart = { x: Math.max(-0.3, Math.min(0.3, viseX)), y: DEPART.y, z: DEPART.z };
   var impact = simulerTrajectoire(depart, vitesse);
@@ -991,6 +1195,8 @@ function boucle(maintenant) {
   dernierTemps = maintenant;
   var t = maintenant / 1000;
 
+  if (phase === "vise" && apercuActif) majApercu(maintenant);
+
   if ((phase === "pret" || phase === "vise") && flechetteMain) {
     // Tremblement de main visible, qui se calme pendant la visée.
     var viseeSecondes = (maintenant - debutVisee) / 1000;
@@ -1079,6 +1285,7 @@ window.addEventListener("popstate", function () {
   try { history.pushState({ darts: true }, ""); } catch (e) {}
 });
 
+majBoutonApercu();
 majHUD();
 </script>
 </body>
