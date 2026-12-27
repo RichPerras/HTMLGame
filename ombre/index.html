@@ -108,7 +108,7 @@
   <button class="icon-btn" id="btn-info" aria-label="Instructions" title="Instructions">ⓘ</button>
 </header>
 
-<div id="hint">Glisse pour tourner l’objet. Fais entrer son ombre dans le contour doré sur le mur.</div>
+<div id="hint">Attrape l’objet et tourne-le comme une balle : il suit ton doigt. Fais entrer son ombre dans le contour doré sur le mur.</div>
 
 <div id="barre">
   <div id="niveau-ligne">
@@ -129,7 +129,7 @@
   <div class="panneau" role="dialog" aria-label="Instructions">
     <h2>💡 Comment jouer</h2>
     <p>Un assemblage de blocs flotte entre la lampe et le mur. Son ombre doit former l’image dessinée en doré sur le mur.</p>
-    <p><strong>Glisse ton doigt</strong> sur l’écran pour tourner l’objet dans tous les sens. La barre du bas te dit si tu chauffes : plus elle se remplit, plus l’ombre approche du contour.</p>
+    <p><strong>Attrape l’objet et tourne-le comme une balle</strong> : glisse à droite, sa face avant tourne à droite; glisse vers le haut, elle monte. La barre du bas te dit si tu chauffes : plus elle se remplit, plus l’ombre approche du contour.</p>
     <p>Quand l’ombre est bien placée, <strong>tiens-la là un instant</strong> et le niveau est réussi. Si tu lâches tout près du but, l’objet finit de s’aligner tout seul.</p>
     <p>Au clavier : flèches ou WASD pour tourner, R pour recommencer. Cinq niveaux fixes, aucun hasard — ta progression est sauvegardée sur l’appareil.</p>
     <button class="btn principal" id="btn-info-fermer">J’ai compris</button>
@@ -263,6 +263,47 @@ function qSlerp(a, b, t) {
   var theta = Math.acos(Math.min(1, d)), s = Math.sin(theta);
   var wa = Math.sin((1 - t) * theta) / s, wb = Math.sin(t * theta) / s;
   return { x: wa*a.x + wb*bb.x, y: wa*a.y + wb*bb.y, z: wa*a.z + wb*bb.z, w: wa*a.w + wb*bb.w };
+}
+
+// ---------- Contrôle arcball : l'objet suit le doigt ----------
+// Comme attraper une balle et la tourner dans sa main : le déplacement
+// du doigt définit un axe de rotation perpendiculaire au mouvement,
+// dans l'espace de l'écran. Glisser à droite tourne la face avant vers
+// la droite (axe +Y), glisser vers le haut la fait monter (axe -X,
+// car dy est négatif vers le haut à l'écran). Aucun angle d'Euler
+// accumulé : chaque petit glisser est un quaternion composé à gauche,
+// donc pas de retournement ni de blocage, quelle que soit l'orientation.
+// Sensibilité : un glisser d'un tiers de la largeur d'écran vaut 90°
+// (avant affinage près du but). droite/haut sont les axes écran en
+// coordonnées monde (défaut : x/y du monde, caméra face au mur).
+function facteurAffinage(distanceDegres) {
+  // Près du but on tourne plus finement, mais en douceur (0,5 à 1)
+  // pour que le geste reste prévisible.
+  return 0.5 + 0.5 * Math.min(1, Math.max(0, distanceDegres) / 55);
+}
+function qArcball(dx, dy, largeurEcran, facteur, droite, haut) {
+  var dist = Math.sqrt(dx * dx + dy * dy);
+  if (dist < 0.01 || !(largeurEcran > 0)) return qIdentite();
+  var angle = dist / (largeurEcran / 3) * (Math.PI / 2) * (facteur == null ? 1 : facteur);
+  // Axe écran : perpendiculaire au glisser, (dy, dx) en (droite, haut)
+  var ax = dy / dist, ay = dx / dist;
+  var d = droite || { x: 1, y: 0, z: 0 };
+  var h = haut || { x: 0, y: 1, z: 0 };
+  var wx = d.x * ax + h.x * ay, wy = d.y * ax + h.y * ay, wz = d.z * ax + h.z * ay;
+  var n = Math.sqrt(wx * wx + wy * wy + wz * wz) || 1;
+  return qAxe(wx / n, wy / n, wz / n, angle);
+}
+// Applique un vecteur à un quaternion (pour les tests et la logique)
+function qAppliquer(q, v) {
+  var ix = q.w * v.x + q.y * v.z - q.z * v.y;
+  var iy = q.w * v.y + q.z * v.x - q.x * v.z;
+  var iz = q.w * v.z + q.x * v.y - q.y * v.x;
+  var iw = -q.x * v.x - q.y * v.y - q.z * v.z;
+  return {
+    x: ix * q.w + iw * -q.x + iy * -q.z - iz * -q.y,
+    y: iy * q.w + iw * -q.y + iz * -q.x - ix * -q.z,
+    z: iz * q.w + iw * -q.z + ix * -q.y - iy * -q.x
+  };
 }
 
 // Orientations qui donnent la bonne ombre. Les grilles sont symétriques
@@ -715,11 +756,17 @@ function tourner(dx, dy) {
   if (enSucces || enAlignement || panneauOuvert()) return;
   if (!debutNiveau) debutNiveau = performance.now();
   var distance = distanceDeg(qActuel, NIVEAUX[niveauIndex]);
-  // Près du but, on tourne plus finement pour pouvoir s'arrêter juste.
-  var sensibilite = 0.0062 * (0.35 + 0.65 * Math.min(1, distance / 55));
-  var q = qMul(qAxe(0, 1, 0, dx * sensibilite), qAxe(1, 0, 0, dy * sensibilite));
+  // Arcball : l'objet suit le doigt comme une balle qu'on tourne.
+  // Axes écran réels de la caméra, pour que « à droite » à l'écran
+  // reste « à droite » pour l'objet malgré le léger angle de vue.
+  camera.updateMatrixWorld();
+  var e = camera.matrixWorld.elements;
+  var droite = { x: e[0], y: e[1], z: e[2] };
+  var haut = { x: e[4], y: e[5], z: e[6] };
+  var largeur = window.innerWidth || conteneur.clientWidth || 400;
+  var q = qArcball(dx, dy, largeur, facteurAffinage(distance), droite, haut);
   qActuel = qMul(q, qActuel);
-  rotationTotale += Math.sqrt(dx * dx + dy * dy) * sensibilite / DEG;
+  rotationTotale += qAngleDeg(q, qIdentite());
   appliquerQuaternion(groupeExterieur, qActuel);
   el("hint").classList.add("cache");
   var palier = Math.floor(proximite(distanceDeg(qActuel, NIVEAUX[niveauIndex])) * 8);
@@ -754,7 +801,9 @@ document.addEventListener("touchmove", function (e) {
 document.addEventListener("keydown", function (e) {
   if (e.key === "Escape") { fermerPanneaux(); return; }
   if (panneauOuvert() || enSucces) return;
-  var pas = 26;
+  // Même sens et même échelle que le glisser : flèche droite = glisser
+  // à droite, environ 9° par touche avant affinage près du but.
+  var pas = Math.max(14, Math.round((window.innerWidth || 420) / 30));
   if (e.key === "ArrowLeft" || e.key === "a" || e.key === "A") tourner(-pas, 0);
   else if (e.key === "ArrowRight" || e.key === "d" || e.key === "D") tourner(pas, 0);
   else if (e.key === "ArrowUp" || e.key === "w" || e.key === "W") tourner(0, -pas);
