@@ -73,13 +73,16 @@
   .btn:active { background: rgba(243,231,207,.25); }
   .btn.principal { background: #c0272d; border-color: #c0272d; color: #fff5e6; }
   #toast {
-    position: fixed; left: 50%; top: 38%; transform: translate(-50%,-50%) scale(.9);
+    position: fixed; left: 50%; bottom: calc(98px + env(safe-area-inset-bottom));
+    transform: translateX(-50%) scale(.92);
     z-index: 6; text-align: center; pointer-events: none; opacity: 0;
+    max-width: 94vw; padding: 10px 22px 12px; border-radius: 18px;
+    background: rgba(16,10,5,.72); border: 1px solid rgba(255,217,77,.45);
     transition: opacity .22s, transform .22s;
-    text-shadow: 0 2px 14px rgba(0,0,0,.95), 0 0 34px rgba(0,0,0,.7);
+    text-shadow: 0 2px 14px rgba(0,0,0,.95);
   }
-  #toast.visible { opacity: 1; transform: translate(-50%,-50%) scale(1); }
-  #toast .gros { font-size: 54px; font-weight: 800; line-height: 1; }
+  #toast.visible { opacity: 1; transform: translateX(-50%) scale(1); }
+  #toast .gros { font-size: 46px; font-weight: 800; line-height: 1; white-space: nowrap; }
   #toast .detail { font-size: 17px; font-weight: 600; margin-top: 4px; }
   #toast.bust .gros { color: #ff7b7b; }
   #toast.bon .gros { color: #ffd94d; }
@@ -129,7 +132,7 @@
   </div>
 </div>
 
-<div id="hint">Glisse vers le haut pour lancer. Plus vite = plus haut, de côté = visée.</div>
+<div id="hint">Touche l’écran : la fléchette suit ton doigt. Glisse vers le haut pour lancer.</div>
 
 <div id="toast"><div class="gros"></div><div class="detail"></div></div>
 
@@ -141,7 +144,8 @@
 <div class="panneau-fond" id="panneau-info">
   <div class="panneau">
     <h2>Comment jouer</h2>
-    <p><strong>Le lancer :</strong> pose ton doigt sur l’écran et glisse vers le haut, comme un vrai lancer. La vitesse du glisser donne la force : trop mou, la fléchette tombe sous la cible; trop fort, elle monte. Glisser en diagonale vise à gauche ou à droite, et la position de ton doigt au départ décale aussi la visée.</p>
+    <p><strong>Le lancer :</strong> pose ton doigt sur l’écran, la fléchette le suit : sa position de côté, c’est ta visée latérale. Glisse ensuite vers le haut, comme un vrai lancer. La vitesse du glisser donne la force et la hauteur : trop mou, la fléchette tombe sous la cible; trop fort, elle monte. Glisser en diagonale vise aussi à gauche ou à droite.</p>
+    <p>Après chaque lancer, la caméra zoome sur le point d’impact, marqué d’un anneau doré, avec le score affiché en gros, par exemple « T20 = 60 ».</p>
     <p>Le même geste donne le même résultat, à un léger tremblement de main près. Prends ton temps : le tremblement se calme quand tu vises tranquillement.</p>
     <p><strong>Le 501 :</strong> pars de 501 et descends à exactement 0, en 3 fléchettes par manche. Anneau extérieur = double, anneau du milieu = triple, bull = 25, centre = 50.</p>
     <p>Si tu dépasses, si tu restes à 1, ou si tu arrives à 0 sans un double, c’est un <strong>bust</strong> : la manche est annulée et tu reviens au reste du début de la manche. La sortie doit se faire sur un double, le centre 50 compte comme un double.</p>
@@ -181,8 +185,29 @@ var RAYONS = {
   bullInt: 0.01905
 };
 var HAUTEUR_CENTRE = 1.73;   // hauteur réglementaire du centre
-var DEPART = { x: 0, y: 1.42, z: 2.25 }; // position de lancement
+var DEPART = { x: 0, y: 1.42, z: 2.25 }; // position de lancement (trajectoire)
 var GRAVITE = 9.81;
+// Plan de visée : la fléchette en main y suit le doigt à l'écran, assez loin
+// de la caméra pour rester visible. Le départ de trajectoire reste DEPART,
+// seul le x de visée le décale, donc la mécanique du lancer est inchangée.
+var PLAN_VISEE_Z = 1.55;
+var CAMERA_VISEE = { x: 0, y: 1.62, z: 2.9 };
+
+// Position monde, sur le plan de visée, du point de l'écran touché par le
+// doigt. Projetée à l'écran, elle retombe sur le doigt (à la légère
+// inclinaison de la caméra près), sans borne : la fléchette suit le doigt
+// partout. Seul le départ latéral du lancer est borné, comme avant.
+function positionViseeEcran(clientX, clientY, largeur, hauteur) {
+  var aspect = largeur / hauteur;
+  var fov = (aspect < 1 ? 42 : 46) * Math.PI / 180;
+  var tanV = Math.tan(fov / 2);
+  var dist = CAMERA_VISEE.z - PLAN_VISEE_Z;
+  var ndcX = 2 * clientX / largeur - 1;
+  var ndcY = 1 - 2 * clientY / hauteur;
+  var x = CAMERA_VISEE.x + ndcX * tanV * aspect * dist;
+  var y = CAMERA_VISEE.y + ndcY * tanV * dist;
+  return { x: x, y: y };
+}
 
 // Score d'un impact, coordonnées en mètres relatives au centre de la cible.
 function scoreImpact(x, y) {
@@ -611,9 +636,13 @@ function creerFlechette(couleurAilettes) {
 
 var COULEURS = [0xc0272d, 0x2456c8, 0xe8a13a];
 var flechetteMain = creerFlechette(COULEURS[0]);
-flechetteMain.scale.setScalar(1.35);
+flechetteMain.scale.setScalar(1.15);
 scene.add(flechetteMain);
 var flechettesPlantees = [];
+var marqueursImpact = [];
+// Pointe de la fléchette dans son repère local (voir creerFlechette) :
+// cône centré à z=-0,085, longueur 0,035, donc apex à z=-0,1025.
+var POINTE_LOCALE = new THREE.Vector3(0, 0, -0.1025);
 
 // ---------- État du jeu ----------
 var etat = etatInitial501();
@@ -625,8 +654,8 @@ try {
   if (r > 0) record = r;
 } catch (e) {}
 
-var viseX = 0;           // décalage latéral de visée (m)
-var viseY = DEPART.y - 0.14;
+var viseX = 0;           // position de visée sur le plan de visée (m)
+var viseY = 1.18;        // bas centre, visible avant le premier toucher
 var debutVisee = 0;      // pour le tremblement qui se calme
 var vol = null;          // { depart, vitesse, impact, tDebut, duree }
 
@@ -653,13 +682,13 @@ function majHUD() {
 }
 
 var toastTimer = null;
-function toast(gros, detail, classe) {
+function toast(gros, detail, classe, duree) {
   var t = el("toast");
   t.querySelector(".gros").textContent = gros;
   t.querySelector(".detail").textContent = detail || "";
   t.className = "visible" + (classe ? " " + classe : "");
   if (toastTimer) clearTimeout(toastTimer);
-  toastTimer = setTimeout(function () { t.className = ""; }, 1700);
+  toastTimer = setTimeout(function () { t.className = ""; }, duree || 2400);
 }
 function hint(texte) {
   var h = el("hint");
@@ -670,10 +699,10 @@ function hint(texte) {
 
 function nouvelleFlechetteMain() {
   flechetteMain = creerFlechette(COULEURS[etat.lancers.length % 3]);
-  flechetteMain.scale.setScalar(1.35);
+  flechetteMain.scale.setScalar(1.15);
   scene.add(flechetteMain);
   viseX = 0;
-  viseY = DEPART.y - 0.14;
+  viseY = 1.18;
   debutVisee = performance.now();
   phase = "pret";
 }
@@ -681,6 +710,28 @@ function nouvelleFlechetteMain() {
 function nettoyerPlantees() {
   flechettesPlantees.forEach(function (f) { scene.remove(f); });
   flechettesPlantees = [];
+  marqueursImpact.forEach(function (m) { scene.remove(m); });
+  marqueursImpact = [];
+}
+
+// Anneau doré + point au centre, exactement au point d'impact calculé,
+// dessiné par-dessus la fléchette pour ne jamais être masqué par elle.
+function ajouterMarqueurImpact(x, y) {
+  var groupe = new THREE.Group();
+  var mat = new THREE.MeshBasicMaterial({
+    color: 0xffd94d, transparent: true, opacity: 0.95,
+    depthTest: false, side: THREE.DoubleSide
+  });
+  var anneau = new THREE.Mesh(new THREE.RingGeometry(0.016, 0.0215, 40), mat);
+  anneau.renderOrder = 20;
+  groupe.add(anneau);
+  var point = new THREE.Mesh(new THREE.CircleGeometry(0.0035, 20), mat);
+  point.renderOrder = 21;
+  groupe.add(point);
+  groupe.position.set(x, y, 0.03);
+  scene.add(groupe);
+  marqueursImpact.push(groupe);
+  return groupe;
 }
 
 function recommencer() {
@@ -692,7 +743,7 @@ function recommencer() {
   camCibleRegard.copy(CIBLE_BASE);
   el("panneau-fin").className = "panneau-fond";
   nouvelleFlechetteMain();
-  hint("Glisse vers le haut pour lancer. Plus vite = plus haut, de côté = visée.");
+  hint("Touche l’écran : la fléchette suit ton doigt. Glisse vers le haut pour lancer.");
   majHUD();
 }
 el("btn-recommencer").addEventListener("click", recommencer);
@@ -710,6 +761,8 @@ conteneur.addEventListener("pointerdown", function (ev) {
   pointeurActif = ev.pointerId;
   points = [{ x: ev.clientX, y: ev.clientY, t: performance.now() }];
   departGeste = { x: ev.clientX, y: ev.clientY };
+  var visee = positionViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseX = visee.x; viseY = visee.y;
   phase = "vise";
   hint("");
   try { conteneur.setPointerCapture(ev.pointerId); } catch (e) {}
@@ -718,15 +771,18 @@ conteneur.addEventListener("pointermove", function (ev) {
   if (ev.pointerId !== pointeurActif || phase !== "vise") return;
   points.push({ x: ev.clientX, y: ev.clientY, t: performance.now() });
   if (points.length > 40) points.shift();
-  viseX = Math.max(-0.3, Math.min(0.3, (ev.clientX / window.innerWidth - 0.5) * 0.6));
-  viseY = Math.max(1.02, Math.min(1.52,
-    DEPART.y - 0.14 + (departGeste.y - ev.clientY) / window.innerHeight * 0.45));
+  var visee = positionViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseX = visee.x; viseY = visee.y;
 });
 function finGeste(ev, annule) {
   if (ev.pointerId !== pointeurActif) return;
   pointeurActif = null;
   if (phase !== "vise") return;
-  if (annule) { phase = "pret"; hint("Glisse vers le haut pour lancer."); return; }
+  if (annule) {
+    phase = "pret"; viseX = 0; viseY = 1.18;
+    hint("Touche l’écran : la fléchette suit ton doigt. Glisse vers le haut pour lancer.");
+    return;
+  }
   var maintenant = performance.now();
   points.push({ x: ev.clientX, y: ev.clientY, t: maintenant });
   // Vitesse sur les derniers ~110 ms du geste.
@@ -744,7 +800,7 @@ function finGeste(ev, annule) {
   var vitesse = vitesseDepuisGeste(geste);
   if (vitesse.vNorm < 0.5) {
     phase = "pret";
-    viseY = DEPART.y - 0.14;
+    viseX = 0; viseY = 1.18;
     hint("Trop mou — glisse plus vite vers le haut pour lancer.");
     return;
   }
@@ -762,10 +818,13 @@ function lancer(vitesse) {
   vitesse.x += Math.sin(t * 7.3) * amplitude;
   vitesse.y += Math.cos(t * 8.9) * amplitude * 0.8;
 
-  var depart = { x: viseX, y: DEPART.y, z: DEPART.z };
+  var depart = { x: Math.max(-0.3, Math.min(0.3, viseX)), y: DEPART.y, z: DEPART.z };
   var impact = simulerTrajectoire(depart, vitesse);
   vol = {
     depart: depart, vitesse: vitesse, impact: impact,
+    // Écart visuel initial (fléchette sous le doigt) résorbé en ~120 ms :
+    // la trajectoire et l'impact calculés ne changent pas.
+    ecartVisuel: { x: viseX - depart.x, y: viseY - DEPART.y, z: PLAN_VISEE_Z - DEPART.z },
     tDebut: performance.now(),
     duree: Math.max(0.32, impact.t * 1.55) // léger ralenti pour suivre la fléchette
   };
@@ -776,13 +835,36 @@ function lancer(vitesse) {
   vol.gen = gen;
 }
 
+function descriptionResultat(resultat) {
+  if (resultat.type === "triple") return "Triple " + resultat.secteur;
+  if (resultat.type === "double") return "Double " + resultat.secteur;
+  if (resultat.type === "simple") return "Simple " + resultat.secteur;
+  if (resultat.type === "bull") return "Bull extérieur";
+  if (resultat.type === "centre") return "Centre";
+  return "Hors de la cible";
+}
+
 function impactAtteint() {
   var gen = vol.gen;
   var impact = vol.impact;
-  // La fléchette reste plantée là où elle a piqué.
+  // La fléchette reste plantée pointe exactement au point d'impact calculé :
+  // on recule le groupe de l'offset de la pointe dans son orientation
+  // d'arrivée, sinon la pointe visible est décalée du point scoré
+  // (jusqu'à ~30 mm, plus de deux fois la largeur d'un anneau).
   flechetteMain.scale.setScalar(1);
-  flechetteMain.position.set(impact.x, impact.y, Math.max(0.03, impact.z) + 0.1);
+  var pointeCible;
+  if (impact.type === "mur") {
+    var rImpact = Math.hypot(impact.x, impact.y - HAUTEUR_CENTRE);
+    var zPointe = rImpact <= RAYON_NUMEROS ? 0.02
+      : (Math.abs(impact.x) < 0.51 && Math.abs(impact.y - HAUTEUR_CENTRE) < 0.62 ? -0.02 : -0.07);
+    pointeCible = new THREE.Vector3(impact.x, impact.y, zPointe);
+  } else {
+    pointeCible = new THREE.Vector3(impact.x, 0.02, impact.z);
+  }
+  var offsetPointe = POINTE_LOCALE.clone().applyQuaternion(flechetteMain.quaternion);
+  flechetteMain.position.copy(pointeCible).sub(offsetPointe);
   flechettesPlantees.push(flechetteMain);
+  if (impact.type === "mur") ajouterMarqueurImpact(impact.x, impact.y);
   sonImpact();
   if (navigator.vibrate) navigator.vibrate(35);
 
@@ -798,29 +880,31 @@ function impactAtteint() {
   phase = "zoom";
   majHUD();
 
+  var titreScore = resultat.points > 0
+    ? resultat.label + " = " + resultat.points
+    : "Manqué = 0";
   if (evenement === "bust") {
-    toast("BUST!", resultat.label + " — manche annulée, retour à " + etat.reste, "bust");
+    toast("BUST!", titreScore + " — manche annulée, retour à " + etat.reste, "bust", 2600);
     sonBust();
   } else if (evenement === "gagne") {
-    toast(resultat.label, "Sortie sur un double!", "bon");
+    toast(titreScore, descriptionResultat(resultat) + " — sortie sur un double!", "bon", 2600);
     sonVictoire();
-  } else if (resultat.points >= 60) {
-    toast(resultat.label, resultat.points + " points!", "bon");
-    sonBon();
   } else if (resultat.points > 0) {
-    toast(resultat.label, resultat.points + " points", "");
+    toast(titreScore, descriptionResultat(resultat) + " · reste " + etat.reste,
+      resultat.points >= 40 ? "bon" : "", 2600);
     if (resultat.points >= 40) sonBon();
   } else {
-    toast("Manqué", impact.type === "plancher" ? "Dans le plancher…" : "Hors de la cible", "");
+    toast(titreScore, impact.type === "plancher" ? "Dans le plancher…" : "Hors de la cible", "", 2600);
   }
 
-  // Zoom léger sur le point d'impact, puis retour.
+  // Zoom franc sur le point d'impact, tenu assez longtemps pour lire
+  // l'anneau touché, puis retour.
   if (impact.type === "mur") {
-    camCiblePos.set(impact.x * 0.55, impact.y + 0.08, 1.45);
+    camCiblePos.set(impact.x * 0.72, impact.y + 0.04, 0.85);
     camCibleRegard.set(impact.x, impact.y, 0);
   }
 
-  attendre(1500, gen).then(function (ok) {
+  attendre(2400, gen).then(function (ok) {
     if (!ok) return;
     camCiblePos.copy(CAM_BASE);
     camCibleRegard.copy(CIBLE_BASE);
@@ -873,20 +957,23 @@ function boucle(maintenant) {
     flechetteMain.position.set(
       viseX + Math.sin(t * 7.3) * amp,
       viseY + Math.cos(t * 8.9) * amp * 0.8,
-      DEPART.z
+      PLAN_VISEE_Z
     );
-    flechetteMain.rotation.set(0.28 + Math.sin(t * 5.1) * amp * 1.6, 0, Math.cos(t * 6.2) * amp * 1.6);
+    flechetteMain.rotation.set(0.22 + Math.sin(t * 5.1) * amp * 1.6, 0, Math.cos(t * 6.2) * amp * 1.6);
   }
 
   if (phase === "vol" && vol) {
     var ecoule = (maintenant - vol.tDebut) / 1000;
     var tempsReel = Math.min(vol.impact.t, ecoule / 1.55);
     var d = vol.depart, v = vol.vitesse;
+    var resorption = Math.max(0, 1 - ecoule / 0.12);
+    resorption *= resorption;
     flechetteMain.position.set(
-      d.x + v.x * tempsReel,
-      d.y + v.y * tempsReel - 0.5 * GRAVITE * tempsReel * tempsReel,
-      d.z + v.z * tempsReel
+      d.x + v.x * tempsReel + vol.ecartVisuel.x * resorption,
+      d.y + v.y * tempsReel - 0.5 * GRAVITE * tempsReel * tempsReel + vol.ecartVisuel.y * resorption,
+      d.z + v.z * tempsReel + vol.ecartVisuel.z * resorption
     );
+    flechetteMain.scale.setScalar(1 + 0.15 * Math.max(0, 1 - ecoule / vol.duree));
     tmpDir.set(v.x, v.y - GRAVITE * tempsReel, v.z).normalize();
     tmpQuat.setFromUnitVectors(axeAvant, tmpDir);
     flechetteMain.quaternion.copy(tmpQuat);
@@ -897,6 +984,13 @@ function boucle(maintenant) {
       impactAtteint();
       vol = null;
     }
+  }
+
+  // Le marqueur du dernier impact pulse doucement pour attirer l'œil.
+  if (marqueursImpact.length) {
+    var dernier = marqueursImpact[marqueursImpact.length - 1];
+    var pulsation = 1 + 0.16 * Math.sin(t * 6);
+    dernier.scale.set(pulsation, pulsation, 1);
   }
 
   // Caméra douce vers sa cible (zoom impact / retour).
