@@ -49,6 +49,12 @@
   .lancer.vide { opacity: .45; font-weight: 400; }
   .lancer.bust { border-color: #e05555; color: #ff9a9a; }
   #total-manche { font-size: 13px; opacity: .92; }
+  #repere-doigt {
+    position: fixed; left: 0; top: 0; width: 58px; height: 58px;
+    margin: -29px 0 0 -29px; border: 2px solid rgba(255,217,77,.55);
+    border-radius: 50%; pointer-events: none; z-index: 3; display: none;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.35) inset;
+  }
   #hint {
     position: fixed; left: 50%; bottom: calc(64px + env(safe-area-inset-bottom)); transform: translateX(-50%);
     z-index: 4; max-width: 94vw; text-align: center; pointer-events: none;
@@ -132,7 +138,8 @@
   </div>
 </div>
 
-<div id="hint">Touche l’écran : la fléchette suit ton doigt. Glisse vers le haut pour lancer.</div>
+<div id="repere-doigt"></div>
+<div id="hint">Touche l’écran : la fléchette se place au-dessus de ton doigt. Glisse vers le haut pour lancer.</div>
 
 <div id="toast"><div class="gros"></div><div class="detail"></div></div>
 
@@ -144,7 +151,7 @@
 <div class="panneau-fond" id="panneau-info">
   <div class="panneau">
     <h2>Comment jouer</h2>
-    <p><strong>Le lancer :</strong> pose ton doigt sur l’écran, la fléchette le suit : sa position de côté, c’est ta visée latérale. Glisse ensuite vers le haut, comme un vrai lancer. La vitesse du glisser donne la force et la hauteur : trop mou, la fléchette tombe sous la cible; trop fort, elle monte. Glisser en diagonale vise aussi à gauche ou à droite.</p>
+    <p><strong>Le lancer :</strong> pose ton doigt sur l’écran, la fléchette se place juste au-dessus pour rester visible : la position de côté de ton doigt, c’est ta visée latérale. Glisse ensuite vers le haut, comme un vrai lancer. La vitesse du glisser donne la force et la hauteur : trop mou, la fléchette tombe sous la cible; trop fort, elle monte. Glisser en diagonale vise aussi à gauche ou à droite.</p>
     <p>Après chaque lancer, la caméra zoome sur le point d’impact, marqué d’un anneau doré, avec le score affiché en gros, par exemple « T20 = 60 ».</p>
     <p>Le même geste donne le même résultat, à un léger tremblement de main près. Prends ton temps : le tremblement se calme quand tu vises tranquillement.</p>
     <p><strong>Le 501 :</strong> pars de 501 et descends à exactement 0, en 3 fléchettes par manche. Anneau extérieur = double, anneau du milieu = triple, bull = 25, centre = 50.</p>
@@ -197,6 +204,11 @@ var CAMERA_VISEE = { x: 0, y: 1.62, z: 2.9 };
 // doigt. Projetée à l'écran, elle retombe sur le doigt (à la légère
 // inclinaison de la caméra près), sans borne : la fléchette suit le doigt
 // partout. Seul le départ latéral du lancer est borné, comme avant.
+// Décalage visuel de la fléchette en main, en pixels écran vers le haut :
+// à la position exacte du doigt, le doigt la masque. Le point de visée
+// logique reste celui du doigt; seul le dessin est décalé.
+var DECALAGE_FLECHETTE_PX = 78;
+
 function positionViseeEcran(clientX, clientY, largeur, hauteur) {
   var aspect = largeur / hauteur;
   var fov = (aspect < 1 ? 42 : 46) * Math.PI / 180;
@@ -207,6 +219,16 @@ function positionViseeEcran(clientX, clientY, largeur, hauteur) {
   var x = CAMERA_VISEE.x + ndcX * tanV * aspect * dist;
   var y = CAMERA_VISEE.y + ndcY * tanV * dist;
   return { x: x, y: y };
+}
+
+// Position monde où DESSINER la fléchette en main : même x que le doigt,
+// décalée vers le haut à l'écran, bornée pour rester dans le cadre quand
+// le doigt monte près du bord supérieur. N'entre jamais dans le calcul
+// du lancer (départ, vitesse, impact inchangés).
+function positionFlechetteViseeEcran(clientX, clientY, largeur, hauteur) {
+  var ecranY = Math.max(56, clientY - DECALAGE_FLECHETTE_PX);
+  var pos = positionViseeEcran(clientX, ecranY, largeur, hauteur);
+  return { x: pos.x, y: pos.y, ecranX: clientX, ecranY: ecranY };
 }
 
 // Score d'un impact, coordonnées en mètres relatives au centre de la cible.
@@ -654,8 +676,10 @@ try {
   if (r > 0) record = r;
 } catch (e) {}
 
-var viseX = 0;           // position de visée sur le plan de visée (m)
+var viseX = 0;           // point de visée logique, celui du doigt (m)
 var viseY = 1.18;        // bas centre, visible avant le premier toucher
+var viseVisuelX = 0;     // position dessinée, décalée au-dessus du doigt
+var viseVisuelY = 1.18;
 var debutVisee = 0;      // pour le tremblement qui se calme
 var vol = null;          // { depart, vitesse, impact, tDebut, duree }
 
@@ -703,6 +727,8 @@ function nouvelleFlechetteMain() {
   scene.add(flechetteMain);
   viseX = 0;
   viseY = 1.18;
+  viseVisuelX = 0;
+  viseVisuelY = 1.18;
   debutVisee = performance.now();
   phase = "pret";
 }
@@ -743,7 +769,7 @@ function recommencer() {
   camCibleRegard.copy(CIBLE_BASE);
   el("panneau-fin").className = "panneau-fond";
   nouvelleFlechetteMain();
-  hint("Touche l’écran : la fléchette suit ton doigt. Glisse vers le haut pour lancer.");
+  hint("Touche l’écran : la fléchette se place au-dessus de ton doigt. Glisse vers le haut pour lancer.");
   majHUD();
 }
 el("btn-recommencer").addEventListener("click", recommencer);
@@ -763,6 +789,9 @@ conteneur.addEventListener("pointerdown", function (ev) {
   departGeste = { x: ev.clientX, y: ev.clientY };
   var visee = positionViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
   viseX = visee.x; viseY = visee.y;
+  var visuel = positionFlechetteViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseVisuelX = visuel.x; viseVisuelY = visuel.y;
+  montrerRepereDoigt(ev.clientX, ev.clientY);
   phase = "vise";
   hint("");
   try { conteneur.setPointerCapture(ev.pointerId); } catch (e) {}
@@ -773,14 +802,25 @@ conteneur.addEventListener("pointermove", function (ev) {
   if (points.length > 40) points.shift();
   var visee = positionViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
   viseX = visee.x; viseY = visee.y;
+  var visuel = positionFlechetteViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseVisuelX = visuel.x; viseVisuelY = visuel.y;
+  montrerRepereDoigt(ev.clientX, ev.clientY);
 });
+function montrerRepereDoigt(x, y) {
+  var r = el("repere-doigt");
+  r.style.display = "block";
+  r.style.transform = "translate(" + x + "px," + y + "px)";
+}
+function cacherRepereDoigt() { el("repere-doigt").style.display = "none"; }
+
 function finGeste(ev, annule) {
   if (ev.pointerId !== pointeurActif) return;
   pointeurActif = null;
+  cacherRepereDoigt();
   if (phase !== "vise") return;
   if (annule) {
-    phase = "pret"; viseX = 0; viseY = 1.18;
-    hint("Touche l’écran : la fléchette suit ton doigt. Glisse vers le haut pour lancer.");
+    phase = "pret"; viseX = 0; viseY = 1.18; viseVisuelX = 0; viseVisuelY = 1.18;
+    hint("Touche l’écran : la fléchette se place au-dessus de ton doigt. Glisse vers le haut pour lancer.");
     return;
   }
   var maintenant = performance.now();
@@ -800,7 +840,7 @@ function finGeste(ev, annule) {
   var vitesse = vitesseDepuisGeste(geste);
   if (vitesse.vNorm < 0.5) {
     phase = "pret";
-    viseX = 0; viseY = 1.18;
+    viseX = 0; viseY = 1.18; viseVisuelX = 0; viseVisuelY = 1.18;
     hint("Trop mou — glisse plus vite vers le haut pour lancer.");
     return;
   }
@@ -822,9 +862,10 @@ function lancer(vitesse) {
   var impact = simulerTrajectoire(depart, vitesse);
   vol = {
     depart: depart, vitesse: vitesse, impact: impact,
-    // Écart visuel initial (fléchette sous le doigt) résorbé en ~120 ms :
-    // la trajectoire et l'impact calculés ne changent pas.
-    ecartVisuel: { x: viseX - depart.x, y: viseY - DEPART.y, z: PLAN_VISEE_Z - DEPART.z },
+    // Écart visuel initial (fléchette dessinée au-dessus du doigt) résorbé
+    // en ~120 ms : départ, trajectoire et impact calculés ne changent pas,
+    // et la fléchette part d'où on la voit, sans saut.
+    ecartVisuel: { x: viseVisuelX - depart.x, y: viseVisuelY - DEPART.y, z: PLAN_VISEE_Z - DEPART.z },
     tDebut: performance.now(),
     duree: Math.max(0.32, impact.t * 1.55) // léger ralenti pour suivre la fléchette
   };
@@ -955,8 +996,8 @@ function boucle(maintenant) {
     var viseeSecondes = (maintenant - debutVisee) / 1000;
     var amp = 0.011 * Math.exp(-viseeSecondes / 1.6) + 0.0025;
     flechetteMain.position.set(
-      viseX + Math.sin(t * 7.3) * amp,
-      viseY + Math.cos(t * 8.9) * amp * 0.8,
+      viseVisuelX + Math.sin(t * 7.3) * amp,
+      viseVisuelY + Math.cos(t * 8.9) * amp * 0.8,
       PLAN_VISEE_Z
     );
     flechetteMain.rotation.set(0.22 + Math.sin(t * 5.1) * amp * 1.6, 0, Math.cos(t * 6.2) * amp * 1.6);
