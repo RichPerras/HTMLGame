@@ -124,12 +124,28 @@
     align-items: center; justify-content: center; text-align: center; font-size: 16px; line-height: 1.6;
     background: #1c130c;
   }
+  .menu-link {
+    pointer-events: auto; flex: 0 0 auto;
+    display: flex; align-items: center; height: 44px; padding: 0 13px;
+    border-radius: 999px; border: 1px solid rgba(243,231,207,.35);
+    background: rgba(28,19,12,.55); color: #f3e7cf;
+    font-size: 14.5px; font-weight: 600; text-decoration: none;
+    text-shadow: 0 1px 6px rgba(0,0,0,.85);
+  }
+  /* Petit ecran : le titre (redondant depuis le menu) cede la place au lien Menu,
+     les icones restent a droite. */
+  @media (max-width: 520px) {
+    header h1 { display: none; }
+    #btn-plein-ecran { margin-left: auto; }
+  }
+  .menu-link:active { background: rgba(243,231,207,.25); }
 </style>
 </head>
 <body>
 <div id="scene" aria-label="Zone de jeu 3D : lance la fléchette au doigt"></div>
 
 <header>
+  <a class="menu-link" href="../" aria-label="Retour au menu des jeux">← Menu</a>
   <h1>🎯 Darts 3D — 501</h1>
   <button class="icon-btn" id="btn-plein-ecran" aria-label="Plein écran" title="Plein écran">⛶</button>
   <button class="icon-btn" id="btn-son" aria-label="Son" title="Son">🔊</button>
