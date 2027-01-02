@@ -242,12 +242,24 @@
   .instructions-carte strong { color: #eef1f8; }
   .instructions-carte .top10 { max-width: none; margin-top: 12px; }
   .instructions-carte .top10 h3 { text-align: left; }
+  .menu-link {
+    flex: 0 0 auto; display: flex; align-items: center; height: 44px; padding: 0 12px;
+    border-radius: 999px; border: 1px solid #2c3348;
+    background: #1b2030; color: #fff;
+    font-size: 14px; font-weight: 600; text-decoration: none;
+    touch-action: manipulation;
+  }
+  @media (max-width: 520px) {
+    .titre-rangee h1 { display: none; }
+  }
+  .menu-link:active { background: #2c3348; }
 </style>
 </head>
 <body>
 <div id="jeu-conteneur">
 <header>
   <div class="titre-rangee">
+    <a class="menu-link" href="../" aria-label="Retour au menu des jeux">← Menu</a>
     <h1><span class="tourne">🌀</span> Gravité rotative</h1>
     <button id="btn-plein-ecran" aria-label="Passer en plein écran (recommandé sur mobile)" aria-pressed="false" title="Plein écran">⛶</button>
     <button id="btn-son" aria-label="Activer ou couper le son" title="Son">🔊</button>
