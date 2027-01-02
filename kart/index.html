@@ -241,7 +241,7 @@
 // ---------- Constantes ----------
 const NB_TOURS = 3;
 const DEMI_LARGEUR = 7;              // demi-largeur de la piste (m)
-const LIMITE_CORRIDOR = 14;          // barrière invisible (m du centre)
+const LIMITE_CORRIDOR = 11;          // barrière (m du centre) : les pneus sont juste derrière, à 12,4 m
 const VITESSE_MAX = 38;              // m/s (~137 km/h affichés)
 const VITESSE_BOOST = 52;
 const NOMS = ['Toi', 'Roxane', 'Félix', 'Simone', 'Hugo', 'Léa', 'Mathis', 'Chloé'];
@@ -390,26 +390,43 @@ function localiser(k, dt) {
   k.progression += delta;
   k.sPrecedent = s;
   k.horsPiste = Math.abs(k.lateral) > DEMI_LARGEUR;
-  // barrière du corridor : on ne quitte pas les abords du circuit
-  if (Math.abs(k.lateral) > LIMITE_CORRIDOR) {
-    const trop = Math.abs(k.lateral) - LIMITE_CORRIDOR;
-    const signe = Math.sign(k.lateral);
-    k.x -= p.nx * signe * trop;
-    k.z -= p.nz * signe * trop;
-    const vn = k.vx * p.nx + k.vz * p.nz;
-    if (vn * signe > 0) { k.vx -= p.nx * vn; k.vz -= p.nz * vn; }
-    k.vx *= 0.985; k.vz *= 0.985;
-    // glisser le long de la barrière plutôt que rester coincé dedans :
-    // le cap pivote doucement vers la tangente du circuit
-    if (dt) {
-      const sens = (Math.sin(k.cap) * p.tx + Math.cos(k.cap) * p.tz) >= 0 ? 1 : -1;
-      const angleTangente = Math.atan2(p.tx * sens, p.tz * sens);
-      let diff = angleTangente - k.cap;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      k.cap += Math.max(-1.5 * dt, Math.min(1.5 * dt, diff));
-    }
-    if (k.estJoueur && Math.abs(vn) > 7) { sonChoc(); vibrer(30); }
+  appliquerBarriere(k, dt);
+}
+
+// Barrière du corridor : on ne quitte pas les abords du circuit, et le
+// contact se résout toujours en glissant le long des pneus, jamais en
+// restant collé dedans. Aucun amortissement global par pas de physique :
+// seule la composante qui fonce dans la barrière est absorbée (avec un
+// petit rebond si le choc est franc), la vitesse le long du circuit est
+// conservée.
+function appliquerBarriere(k, dt) {
+  const p = piste[k.indice];
+  k.lateral = (k.x - p.x) * p.nx + (k.z - p.z) * p.nz;
+  if (Math.abs(k.lateral) <= LIMITE_CORRIDOR) return;
+  const trop = Math.abs(k.lateral) - LIMITE_CORRIDOR;
+  const signe = Math.sign(k.lateral);
+  k.x -= p.nx * signe * trop;
+  k.z -= p.nz * signe * trop;
+  k.lateral = signe * LIMITE_CORRIDOR;
+  const vn = k.vx * p.nx + k.vz * p.nz;
+  if (vn * signe > 0) {
+    // choc franc : petit rebond vers l'intérieur, perte d'énergie sur le
+    // seul impact; frottement léger : on annule juste la composante
+    // sortante et on garde la vitesse tangentielle
+    const rebond = vn * signe > 5 ? 0.22 : 0;
+    k.vx -= p.nx * vn * (1 + rebond);
+    k.vz -= p.nz * vn * (1 + rebond);
+    if (k.estJoueur && vn * signe > 7) { sonChoc(); vibrer(30); }
+  }
+  // le cap pivote doucement vers la tangente pour repartir en glissant
+  // (sauf pendant une glissade : le kart doit finir son pivot)
+  if (dt && k.glissade <= 0) {
+    const sens = (Math.sin(k.cap) * p.tx + Math.cos(k.cap) * p.tz) >= 0 ? 1 : -1;
+    const angleTangente = Math.atan2(p.tx * sens, p.tz * sens);
+    let diff = angleTangente - k.cap;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    k.cap += Math.max(-2.2 * dt, Math.min(2.2 * dt, diff));
   }
 }
 
@@ -590,30 +607,82 @@ function avancerKart(k, cmd, dt) {
   localiser(k, dt);
 }
 
+// Collisions kart-kart en capsule : deux cercles par kart (avant/arrière),
+// parce qu'un seul cercle de 1,15 m laissait le nez traverser le kart de
+// devant de plus d'un mètre avant de réagir. Solveur itératif : séparation
+// positionnelle répartie (le kart coincé contre la barrière bouge moins,
+// l'autre prend le reste), impulsion avec petit rebond et frottement
+// tangentiel pour ne pas rester collés en train, puis re-clamp barrière
+// pour qu'une poussée ne traverse jamais les pneus.
+const RAYON_KART = 1.02, DECALAGE_CAPSULE = 0.8;
+function cerclesKart(k) {
+  const fx = Math.sin(k.cap), fz = Math.cos(k.cap);
+  return [
+    { x: k.x + fx * DECALAGE_CAPSULE, z: k.z + fz * DECALAGE_CAPSULE },
+    { x: k.x - fx * DECALAGE_CAPSULE, z: k.z - fz * DECALAGE_CAPSULE }
+  ];
+}
 function collisions() {
-  for (let i = 0; i < karts.length; i++) {
-    for (let j = i + 1; j < karts.length; j++) {
-      const a = karts[i], b = karts[j];
-      const dx = b.x - a.x, dz = b.z - a.z;
-      const d2 = dx * dx + dz * dz;
-      if (d2 > 2.3 * 2.3 || d2 === 0) continue;
-      const d = Math.sqrt(d2), ux = dx / d, uz = dz / d;
-      const pousse = (2.3 - d) / 2;
-      a.x -= ux * pousse; a.z -= uz * pousse;
-      b.x += ux * pousse; b.z += uz * pousse;
-      if (a.etoile > 0 && b.etoile <= 0) faireGlisser(b);
-      else if (b.etoile > 0 && a.etoile <= 0) faireGlisser(a);
-      else {
-        const va = a.vx * ux + a.vz * uz, vb = b.vx * ux + b.vz * uz;
-        if (va > vb) {
-          const echange = (va - vb) * 0.45;
-          a.vx -= ux * echange; a.vz -= uz * echange;
-          b.vx += ux * echange; b.vz += uz * echange;
-          if ((a.estJoueur || b.estJoueur) && va - vb > 6) { sonChoc(); vibrer(35); }
+  for (let iteration = 0; iteration < 3; iteration++) {
+    for (let i = 0; i < karts.length; i++) {
+      for (let j = i + 1; j < karts.length; j++) {
+        const a = karts[i], b = karts[j];
+        const dx0 = b.x - a.x, dz0 = b.z - a.z;
+        if (dx0 * dx0 + dz0 * dz0 > 4.2 * 4.2) continue;
+        for (const ca of cerclesKart(a)) {
+          for (const cb of cerclesKart(b)) {
+            let dx = cb.x - ca.x, dz = cb.z - ca.z;
+            let d2 = dx * dx + dz * dz;
+            const minDist = RAYON_KART * 2;
+            if (d2 >= minDist * minDist) continue;
+            if (d2 < 1e-6) { // centres confondus : normale déterministe
+              dx = Math.cos(a.cap); dz = -Math.sin(a.cap); d2 = 1;
+            }
+            const d = Math.sqrt(d2), ux = dx / d, uz = dz / d;
+            const penetration = minDist - d;
+            // répartition : un kart déjà contre la barrière cède moins
+            const poidsA = Math.abs(a.lateral) > LIMITE_CORRIDOR - 1.3 ? 0.18 : 0.5;
+            const poidsB = Math.abs(b.lateral) > LIMITE_CORRIDOR - 1.3 ? 0.18 : 0.5;
+            const total = poidsA + poidsB;
+            a.x -= ux * penetration * (poidsA / total);
+            a.z -= uz * penetration * (poidsA / total);
+            b.x += ux * penetration * (poidsB / total);
+            b.z += uz * penetration * (poidsB / total);
+            if (iteration === 0) {
+              if (a.etoile > 0 && b.etoile <= 0) faireGlisser(b);
+              else if (b.etoile > 0 && a.etoile <= 0) faireGlisser(a);
+              else {
+                // impulsion : rebond léger + frottement tangentiel
+                const rvx = b.vx - a.vx, rvz = b.vz - a.vz;
+                const vn = rvx * ux + rvz * uz;
+                if (vn < 0) {
+                  const impulsion = -(1 + 0.18) * vn / 2;
+                  a.vx -= ux * impulsion; a.vz -= uz * impulsion;
+                  b.vx += ux * impulsion; b.vz += uz * impulsion;
+                  const tx = -uz, tz = ux;
+                  const vt = rvx * tx + rvz * tz;
+                  a.vx += tx * vt * 0.06; a.vz += tz * vt * 0.06;
+                  b.vx -= tx * vt * 0.06; b.vz -= tz * vt * 0.06;
+                  if ((a.estJoueur || b.estJoueur) && -vn > 6) { sonChoc(); vibrer(35); }
+                }
+              }
+            }
+          }
         }
       }
     }
+    karts.forEach(k => appliquerBarriere(k, 0));
   }
+}
+
+// Contact kart-objet en ellipse orientée selon le cap : le nez et
+// l'arrière comptent plus loin que les flancs, comme le kart visuel
+function toucheKart(k, x, z, demiLong, demiLarge) {
+  const dx = x - k.x, dz = z - k.z;
+  const fx = Math.sin(k.cap), fz = Math.cos(k.cap);
+  const longitudinal = dx * fx + dz * fz;
+  const lateral = dx * fz - dz * fx;
+  return (longitudinal / demiLong) ** 2 + (lateral / demiLarge) ** 2 < 1;
 }
 
 function majPositions() {
@@ -628,6 +697,14 @@ function majPositions() {
 }
 
 function mettreAJour(dt) {
+  // sous-pas physiques fins : à 52 m/s (turbo), un pas de 1/60 déplace de
+  // 0,87 m, assez pour sauter par-dessus une banane ou traverser un kart
+  // en choc frontal; 1/120 borne le déplacement à ~0,43 m par pas
+  if (dt > 1 / 90) {
+    const n = Math.ceil(dt / (1 / 120));
+    for (let i = 0; i < n; i++) mettreAJour(dt / n);
+    return;
+  }
   if (etat === 'compte') {
     compteRebours -= dt;
     const n = Math.ceil(compteRebours);
@@ -685,8 +762,7 @@ function mettreAJour(dt) {
     }
     for (const k of karts) {
       if (k.objet || k.fini) continue;
-      const dx = k.x - bx.x, dz = k.z - bx.z;
-      if (dx * dx + dz * dz < 2.1 * 2.1) {
+      if (toucheKart(k, bx.x, bx.z, 2.3, 1.7)) {
         bx.actif = false; bx.retour = 6;
         donnerObjet(k);
         break;
@@ -700,8 +776,7 @@ function mettreAJour(dt) {
     if (bn.age > 45) { retirerBanane3D(bn); return false; }
     for (const k of karts) {
       if (bn.age < 0.8 && k.id === bn.proprietaire) continue;
-      const dx = k.x - bn.x, dz = k.z - bn.z;
-      if (dx * dx + dz * dz < 1.7 * 1.7) {
+      if (toucheKart(k, bn.x, bn.z, 1.95, 1.2)) {
         if (k.etoile > 0) { retirerBanane3D(bn); return false; }
         faireGlisser(k);
         retirerBanane3D(bn);
@@ -820,6 +895,23 @@ const texPiste = textureCanvas(256, 256, (g, w, h) => {
   geo.computeVertexNormals();
   scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: texPiste })));
 })();
+// Règle d'audit du décor : aucun élément au sol ne doit empiéter sur le
+// corridor roulable (LIMITE_CORRIDOR) d'AUCUNE section du circuit. Le
+// tracé se replie près de lui-même (sections à 26,6 m), donc un décor
+// placé « à côté » de sa section peut se retrouver en pleine rue de la
+// section voisine : c'était le cas de piles de pneus à 2,7 m d'un centre
+// de piste, d'un poteau d'arche à 3,2 m et d'un coin de gradins à 2,1 m.
+// Chaque placement est donc vérifié contre tous les échantillons.
+const decorPositions = []; // {type, x, z, r} pour l'audit automatisé
+function distanceMinPiste(x, z) {
+  let m = Infinity;
+  for (let i = 0; i < N_ECH; i += 2) {
+    const p = piste[i];
+    const d = (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z);
+    if (d < m) m = d;
+  }
+  return Math.sqrt(m);
+}
 // ligne de départ à damier
 (function ligneDepart() {
   const tex = textureCanvas(128, 32, (g, w, h) => {
@@ -838,17 +930,23 @@ const texPiste = textureCanvas(256, 256, (g, w, h) => {
   ligne.rotation.z = -Math.atan2(p.tx, p.tz);
   ligne.position.set(p.x, 0.02, p.z);
   scene.add(ligne);
-  // arche de départ
+  // Arche : pas au-dessus de la ligne de départ, parce que le circuit
+  // repasse à quelques mètres d'un des poteaux à cet endroit (poteau en
+  // pleine rue de l'autre section). À s=45 m, les deux poteaux, placés
+  // derrière la barrière à 12,4 m, sont dégagés de toutes les sections.
+  const pa = pointPiste(45, 0);
   const matPoteau = new THREE.MeshLambertMaterial({ color: 0x24507a });
   [-1, 1].forEach(cote => {
     const poteau = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 9, 10), matPoteau);
-    poteau.position.set(p.x + p.nx * cote * (DEMI_LARGEUR + 1.6), 4.5, p.z + p.nz * cote * (DEMI_LARGEUR + 1.6));
+    const px = pa.x + pa.nx * cote * 12.4, pz = pa.z + pa.nz * cote * 12.4;
+    poteau.position.set(px, 4.5, pz);
     scene.add(poteau);
+    decorPositions.push({ type: 'poteau', x: px, z: pz, r: 0.45 });
   });
-  const poutre = new THREE.Mesh(new THREE.BoxGeometry(DEMI_LARGEUR * 2 + 4.2, 1.5, 0.7),
+  const poutre = new THREE.Mesh(new THREE.BoxGeometry(12.4 * 2 + 1.5, 1.5, 0.7),
     new THREE.MeshLambertMaterial({ color: 0xffd94d }));
-  poutre.position.set(p.x, 8.6, p.z);
-  poutre.rotation.y = Math.atan2(p.tx, p.tz) + Math.PI / 2;
+  poutre.position.set(pa.x, 8.6, pa.z);
+  poutre.rotation.y = Math.atan2(pa.tx, pa.tz) + Math.PI / 2;
   scene.add(poutre);
 })();
 
@@ -861,14 +959,10 @@ const texPiste = textureCanvas(256, 256, (g, w, h) => {
   while (places < 130 && essais < 900) {
     essais++;
     const x = -90 + Math.random() * 380, z = -350 + Math.random() * 470;
-    let tropPres = false;
-    for (let i = 0; i < N_ECH; i += 6) {
-      const p = piste[i];
-      if ((x - p.x) * (x - p.x) + (z - p.z) * (z - p.z) < 17 * 17) { tropPres = true; break; }
-    }
-    if (tropPres) continue;
-    const arbre = new THREE.Group();
     const taille = 0.8 + Math.random() * 0.9;
+    // tronc et cime (rayon 2,4 × taille) hors du corridor de toute section
+    if (distanceMinPiste(x, z) < LIMITE_CORRIDOR + 2.4 * taille + 0.6) continue;
+    const arbre = new THREE.Group();
     const tronc = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 2.2, 7), matTronc);
     tronc.position.y = 1.1;
     arbre.add(tronc);
@@ -878,6 +972,7 @@ const texPiste = textureCanvas(256, 256, (g, w, h) => {
     arbre.position.set(x, 0, z);
     arbre.scale.setScalar(taille);
     scene.add(arbre);
+    decorPositions.push({ type: 'arbre', x, z, r: 2.4 * taille });
     places++;
   }
   const matMontagne = new THREE.MeshLambertMaterial({ color: 0x6f8fae });
@@ -902,8 +997,9 @@ const texPiste = textureCanvas(256, 256, (g, w, h) => {
     nuage.position.set(-160 + Math.random() * 520, 62 + Math.random() * 30, -400 + Math.random() * 560);
     scene.add(nuage);
   }
-  // gradins près du départ
-  const p = pointPiste(-14, -(DEMI_LARGEUR + 13));
+  // gradins près du départ, reculés à -30 m : à -20 m, un coin de la
+  // structure tombait à 2,1 m du centre d'une autre section de piste
+  const p = pointPiste(0, -30);
   const gradins = new THREE.Group();
   const matGradin = new THREE.MeshLambertMaterial({ color: 0xb8c4cf });
   for (let r = 0; r < 5; r++) {
@@ -924,7 +1020,18 @@ const texPiste = textureCanvas(256, 256, (g, w, h) => {
   gradins.position.set(p.x, 0, p.z);
   gradins.rotation.y = Math.atan2(p.tx, p.tz) + Math.PI;
   scene.add(gradins);
-  // piles de pneus le long du corridor, espacées
+  // coins de la structure (toit 36 × 13) pour l'audit d'empiètement
+  [-18, 18].forEach(lx => [-10.5, 2.5].forEach(lz => {
+    const rot = gradins.rotation.y;
+    decorPositions.push({ type: 'gradin',
+      x: p.x + lx * Math.cos(rot) + lz * Math.sin(rot),
+      z: p.z - lx * Math.sin(rot) + lz * Math.cos(rot), r: 0 });
+  }));
+  // piles de pneus derrière la barrière (centre à 12,4 m, bord intérieur
+  // à ~11,5 m, juste derrière la limite de corridor de 11 m), espacées.
+  // Une pile qui empiéterait sur le corridor d'une autre section du
+  // circuit est simplement sautée : la barrière reste, sans obstacle
+  // visuel dans la rue voisine.
   const matPneu = new THREE.MeshLambertMaterial({ color: 0x22262b });
   const matPneuRouge = new THREE.MeshLambertMaterial({ color: 0xd93a2e });
   const matPneuBlanc = new THREE.MeshLambertMaterial({ color: 0xf0f0f0 });
@@ -932,6 +1039,8 @@ const texPiste = textureCanvas(256, 256, (g, w, h) => {
     const pt = piste[i];
     [-1, 1].forEach(cote => {
       if (pt.courbure < 0.12 && (i / 26) % 2 === 0) return; // moins de pneus en ligne droite
+      const px = pt.x + pt.nx * cote * 12.4, pz = pt.z + pt.nz * cote * 12.4;
+      if (distanceMinPiste(px, pz) < 12.2) return;
       const pile = new THREE.Group();
       for (let h = 0; h < 3; h++) {
         const pneu = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.3, 8, 14),
@@ -940,8 +1049,9 @@ const texPiste = textureCanvas(256, 256, (g, w, h) => {
         pneu.position.y = 0.32 + h * 0.58;
         pile.add(pneu);
       }
-      pile.position.set(pt.x + pt.nx * cote * (LIMITE_CORRIDOR - 0.6), 0, pt.z + pt.nz * cote * (LIMITE_CORRIDOR - 0.6));
+      pile.position.set(px, 0, pz);
       scene.add(pile);
+      decorPositions.push({ type: 'pneu', x: px, z: pz, r: 0.92 });
     });
   }
 })();
@@ -1212,6 +1322,8 @@ function recentrerJoueur() {
   j.x = p.x; j.z = p.z; j.cap = Math.atan2(p.tx, p.tz);
   j.vx = 0; j.vz = 0; j.vitesse = 0; j.glissade = 0; j.derapage = 0; j.chargeDerapage = 0;
   j.indice = p.indice; j.sPrecedent = ((j.progression % LONGUEUR) + LONGUEUR) % LONGUEUR;
+  capCamera = j.cap;
+  camPos.set(j.x - Math.sin(j.cap) * 11, 4.8, j.z - Math.cos(j.cap) * 11);
   localiser(j);
 }
 // protection contre le geste retour Android (atténuation, le plein écran reste le vrai rempart)
@@ -1307,6 +1419,12 @@ function majHUD() {
 // ---------- Caméra et synchronisation 3D ----------
 const camPos = new THREE.Vector3(0, 6, 14);
 let angleMenu = 0;
+// Cap de la caméra, découplé du cap du kart : pendant une glissade
+// (banane, étoile adverse), c'est le kart qui pivote sur lui-même, la
+// caméra reste ancrée sur la direction de course d'avant le spin, puis
+// se réaligne en douceur quand le kart repart. Sans ça, la caméra
+// faisait le 360 avec le kart.
+let capCamera = 0;
 function synchroniser3D(dt, temps) {
   karts.forEach((k, i) => {
     const mesh = kartMeshes[i];
@@ -1363,7 +1481,16 @@ function synchroniser3D(dt, temps) {
     if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
     return;
   }
-  const fx = Math.sin(j.cap), fz = Math.cos(j.cap);
+  if (j.glissade <= 0 && dt > 0) {
+    let diffCap = j.cap - capCamera;
+    while (diffCap > Math.PI) diffCap -= Math.PI * 2;
+    while (diffCap < -Math.PI) diffCap += Math.PI * 2;
+    // suivi vif en virage normal, mais vitesse angulaire plafonnée :
+    // après un spin, le réalignement (~27°) se fait en douceur, sans saut
+    const pasCam = diffCap * (1 - Math.exp(-8 * dt));
+    capCamera += Math.max(-2.6 * dt, Math.min(2.6 * dt, pasCam));
+  }
+  const fx = Math.sin(capCamera), fz = Math.cos(capCamera);
   const recul = 10.5 + Math.abs(j.vitesse) * 0.045;
   const cibleX = j.x - fx * recul, cibleZ = j.z - fz * recul;
   const douceur = 1 - Math.exp(-5.2 * dt);
@@ -1392,6 +1519,7 @@ function demarrerCourse() {
   cacherCentre();
   majBoutonObjet();
   const j = karts[0];
+  capCamera = j.cap;
   camPos.set(j.x - Math.sin(j.cap) * 11, 4.8, j.z - Math.cos(j.cap) * 11);
 }
 function retourMenu() {
@@ -1539,11 +1667,15 @@ window.__kart = {
     j.indice = p.indice;
     j.sPrecedent = ((progression % LONGUEUR) + LONGUEUR) % LONGUEUR;
     j.glissade = 0; j.boost = 0; j.etoile = 0;
+    capCamera = j.cap;
+    camPos.set(j.x - Math.sin(j.cap) * 11, 4.8, j.z - Math.cos(j.cap) * 11);
     localiser(j);
     j.progression = progression;
   },
   entree: (nom, valeur) => { entree[nom] = !!valeur; },
-  recentrer: () => recentrerJoueur()
+  recentrer: () => recentrerJoueur(),
+  capCamera: () => capCamera,
+  decor: () => decorPositions
 };
 </script>
 </body>
