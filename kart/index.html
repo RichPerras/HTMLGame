@@ -1,0 +1,1682 @@
+<!DOCTYPE html>
+<html lang="fr-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#79b5e0">
+<title>Kart Turbo 3D — Circuit des Pins</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #79b5e0; color: #fff;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  #scene { position: fixed; inset: 0; }
+  #scene canvas { display: block; }
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 6;
+    display: flex; align-items: center; gap: 6px;
+    padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+    pointer-events: none;
+  }
+  #lien-menu {
+    pointer-events: auto; text-decoration: none; color: #fff;
+    font-size: 14px; font-weight: 700; padding: 9px 12px; border-radius: 999px;
+    background: rgba(16,32,48,.45); border: 1px solid rgba(255,255,255,.35);
+    text-shadow: 0 1px 4px rgba(0,0,0,.6); white-space: nowrap;
+  }
+  header h1 {
+    font-size: 16px; font-weight: 800; letter-spacing: .02em; flex: 1;
+    text-shadow: 0 1px 6px rgba(0,0,0,.75); white-space: nowrap; overflow: hidden;
+  }
+  .icon-btn {
+    pointer-events: auto; width: 44px; height: 44px; flex: 0 0 44px;
+    border-radius: 50%; border: 1px solid rgba(255,255,255,.4);
+    background: rgba(16,32,48,.5); color: #fff; font-size: 19px;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .icon-btn:active { background: rgba(255,255,255,.3); }
+  #hud {
+    position: fixed; top: calc(56px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 5;
+    display: flex; align-items: flex-start; gap: 8px; padding: 0 12px;
+    pointer-events: none; text-shadow: 0 1px 6px rgba(0,0,0,.85);
+  }
+  .hud-boite {
+    background: rgba(16,32,48,.5); border: 1px solid rgba(255,255,255,.3);
+    border-radius: 12px; padding: 5px 12px 6px;
+  }
+  #position { font-size: 32px; font-weight: 900; line-height: 1; }
+  #position small { font-size: 16px; font-weight: 700; opacity: .85; }
+  #tour { font-size: 15px; font-weight: 800; }
+  #chrono { font-size: 15px; font-variant-numeric: tabular-nums; opacity: .95; }
+  #meilleur-tour { font-size: 11.5px; opacity: .85; font-variant-numeric: tabular-nums; }
+  #minimap-boite { margin-left: auto; padding: 4px; }
+  #minimap { display: block; width: 104px; height: 104px; }
+  #vitesse {
+    position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(14px + env(safe-area-inset-bottom)); z-index: 5;
+    font-size: 22px; font-weight: 900; pointer-events: none;
+    text-shadow: 0 1px 6px rgba(0,0,0,.9); font-variant-numeric: tabular-nums;
+  }
+  #vitesse small { font-size: 12px; font-weight: 700; opacity: .9; }
+  #message-centre {
+    position: fixed; left: 0; right: 0; top: 30%; z-index: 7; text-align: center;
+    font-size: 84px; font-weight: 900; pointer-events: none;
+    text-shadow: 0 3px 18px rgba(0,0,0,.8); display: none;
+  }
+  #banniere {
+    position: fixed; left: 0; right: 0; top: 22%; z-index: 7; text-align: center;
+    font-size: 30px; font-weight: 900; pointer-events: none;
+    text-shadow: 0 2px 12px rgba(0,0,0,.85); display: none;
+  }
+  #mauvais-sens {
+    position: fixed; left: 0; right: 0; top: 40%; z-index: 7; text-align: center;
+    font-size: 26px; font-weight: 900; color: #ffd94d; pointer-events: none;
+    text-shadow: 0 2px 10px rgba(0,0,0,.9); display: none;
+  }
+  .controles {
+    position: fixed; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 6;
+    display: flex; gap: 12px; align-items: flex-end;
+  }
+  #controles-gauche { left: calc(14px + env(safe-area-inset-left)); }
+  #controles-droite { right: calc(14px + env(safe-area-inset-right)); }
+  .btn-touch {
+    width: 78px; height: 78px; border-radius: 50%;
+    border: 2px solid rgba(255,255,255,.55);
+    background: rgba(16,32,48,.42); color: #fff;
+    font-size: 32px; font-weight: 900;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    cursor: pointer; touch-action: none;
+  }
+  .btn-touch small { font-size: 10px; font-weight: 800; letter-spacing: .08em; }
+  .btn-touch.actif { background: rgba(255,217,77,.55); border-color: #ffd94d; }
+  #btn-objet { width: 88px; height: 88px; font-size: 38px; background: rgba(120,60,180,.5); }
+  #btn-objet.pret { background: rgba(160,80,230,.75); border-color: #e6c8ff; }
+  #btn-gaz { display: none; background: rgba(30,140,60,.5); }
+  body.manuel #btn-gaz { display: flex; }
+  .overlay {
+    position: fixed; inset: 0; z-index: 10;
+    display: none; align-items: center; justify-content: center;
+    background: rgba(10,22,36,.55); padding: 18px;
+  }
+  .overlay.visible { display: flex; }
+  .carte {
+    background: rgba(14,30,48,.92); border: 1px solid rgba(255,255,255,.35);
+    border-radius: 18px; padding: 22px 24px; max-width: 440px; width: 100%;
+    max-height: calc(100vh - 40px); overflow-y: auto; text-align: center;
+    box-shadow: 0 12px 40px rgba(0,0,0,.5);
+  }
+  .carte h2 { font-size: 30px; font-weight: 900; margin-bottom: 4px; }
+  .carte .sous-titre { font-size: 15px; opacity: .9; margin-bottom: 14px; }
+  .carte p { font-size: 14.5px; line-height: 1.5; margin-bottom: 10px; text-align: left; }
+  .btn-principal {
+    display: inline-block; margin-top: 10px; padding: 14px 34px;
+    font-size: 19px; font-weight: 900; color: #14304a;
+    background: #ffd94d; border: none; border-radius: 999px; cursor: pointer;
+    box-shadow: 0 4px 0 #c9a227;
+  }
+  .btn-principal:active { transform: translateY(2px); box-shadow: 0 2px 0 #c9a227; }
+  .btn-secondaire {
+    display: inline-block; margin: 10px 0 0 8px; padding: 13px 22px;
+    font-size: 16px; font-weight: 800; color: #fff;
+    background: rgba(255,255,255,.14); border: 1px solid rgba(255,255,255,.45);
+    border-radius: 999px; cursor: pointer;
+  }
+  #record-menu { font-size: 14px; color: #ffd94d; font-weight: 700; min-height: 18px; }
+  table#classement { width: 100%; border-collapse: collapse; margin: 8px 0 4px; font-size: 16px; }
+  table#classement td { padding: 6px 8px; text-align: left; border-bottom: 1px solid rgba(255,255,255,.14); }
+  table#classement td.pos { font-weight: 900; width: 44px; }
+  table#classement td.temps { text-align: right; font-variant-numeric: tabular-nums; opacity: .92; }
+  table#classement tr.moi td { background: rgba(255,217,77,.18); font-weight: 800; }
+  .pastille { display: inline-block; width: 13px; height: 13px; border-radius: 50%; margin-right: 8px; vertical-align: -1px; border: 1px solid rgba(255,255,255,.6); }
+  .ligne-reglage { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 0; font-size: 15px; text-align: left; }
+  .ligne-reglage button {
+    padding: 8px 16px; border-radius: 999px; font-weight: 800; font-size: 14px;
+    border: 1px solid rgba(255,255,255,.5); background: rgba(255,255,255,.14); color: #fff; cursor: pointer;
+  }
+  kbd { background: rgba(255,255,255,.18); border-radius: 5px; padding: 1px 6px; font-family: inherit; font-size: 13px; }
+  @media (max-width: 560px) {
+    header h1 { display: none; }
+    #minimap { width: 82px; height: 82px; }
+    #position { font-size: 26px; }
+    .btn-touch { width: 70px; height: 70px; font-size: 28px; }
+    #btn-objet { width: 80px; height: 80px; }
+    #vitesse { bottom: calc(102px + env(safe-area-inset-bottom)); font-size: 19px; }
+  }
+</style>
+</head>
+<body>
+<div id="scene"></div>
+
+<header>
+  <a id="lien-menu" href="../" aria-label="Retour au menu des jeux">← Menu</a>
+  <h1>Kart Turbo 3D</h1>
+  <button class="icon-btn" id="btn-plein-ecran" aria-label="Plein écran">⛶</button>
+  <button class="icon-btn" id="btn-son" aria-label="Son">🔊</button>
+  <button class="icon-btn" id="btn-aide" aria-label="Aide">ⓘ</button>
+</header>
+
+<div id="hud">
+  <div class="hud-boite">
+    <div id="position">6<small>e / 8</small></div>
+  </div>
+  <div class="hud-boite">
+    <div id="tour">Tour 1/3</div>
+    <div id="chrono">0:00.0</div>
+    <div id="meilleur-tour"></div>
+  </div>
+  <div class="hud-boite" id="minimap-boite"><canvas id="minimap" width="208" height="208"></canvas></div>
+</div>
+
+<div id="message-centre"></div>
+<div id="banniere"></div>
+<div id="mauvais-sens">⚠ Mauvais sens !</div>
+<div id="vitesse">0 <small>km/h</small></div>
+
+<div class="controles" id="controles-gauche">
+  <button class="btn-touch" id="btn-gauche" aria-label="Tourner à gauche">◀</button>
+  <button class="btn-touch" id="btn-droite" aria-label="Tourner à droite">▶</button>
+</div>
+<div class="controles" id="controles-droite">
+  <button class="btn-touch" id="btn-frein" aria-label="Frein et dérapage">🛑<small>DÉRAPER</small></button>
+  <button class="btn-touch" id="btn-objet" aria-label="Utiliser l'objet">🎁<small>OBJET</small></button>
+  <button class="btn-touch" id="btn-gaz" aria-label="Accélérer">⬆<small>GAZ</small></button>
+</div>
+
+<div class="overlay visible" id="overlay-menu">
+  <div class="carte">
+    <h2>🏎️ Kart Turbo 3D</h2>
+    <div class="sous-titre">Circuit des Pins — 3 tours, 8 coureurs</div>
+    <p>Direction avec <b>◀ ▶</b>, l'accélération est <b>automatique</b>. Tiens <b>DÉRAPER</b> dans un virage en tournant, relâche pour un mini-turbo. Ramasse les boîtes 🎁 : turbo 🚀, banane 🍌 à déposer derrière toi, étoile ⭐ invincible. L'herbe ralentit pas mal !</p>
+    <div id="record-menu"></div>
+    <button class="btn-principal" id="btn-depart">🏁 Départ</button>
+  </div>
+</div>
+
+<div class="overlay" id="overlay-resultats">
+  <div class="carte">
+    <h2 id="resultats-titre">🏁 Résultats</h2>
+    <div class="sous-titre" id="resultats-sous"></div>
+    <table id="classement"></table>
+    <div id="record-resultats" style="color:#ffd94d;font-weight:700;min-height:20px"></div>
+    <button class="btn-principal" id="btn-rejouer">↻ Rejouer</button>
+    <button class="btn-secondaire" id="btn-retour-menu">Menu</button>
+  </div>
+</div>
+
+<div class="overlay" id="overlay-aide">
+  <div class="carte">
+    <h2>ⓘ Comment jouer</h2>
+    <p><b>Tactile :</b> ◀ ▶ pour diriger, DÉRAPER tenu dans un virage puis relâché = mini-turbo, 🎁 pour utiliser l'objet. L'accélération est automatique par défaut.</p>
+    <p><b>Clavier :</b> flèches ou <kbd>WASD</kbd>, <kbd>Espace</kbd> objet, <kbd>Maj</kbd> déraper, <kbd>R</kbd> recentrer sur la piste, <kbd>P</kbd> pause.</p>
+    <p><b>Manette :</b> manche gauche pour diriger, <kbd>A</kbd> objet, <kbd>B</kbd> ou gâchette gauche pour déraper, gâchette droite pour le gaz manuel.</p>
+    <p>Boîtes 🎁 : 🚀 turbo, 🍌 banane (fait glisser celui qui roule dessus), ⭐ étoile invincible avec turbo. Hors piste, l'herbe te ralentit. 3 tours, le classement se fait en direct.</p>
+    <div class="ligne-reglage">
+      <span>Accélération automatique</span>
+      <button id="btn-gaz-auto">Activée</button>
+    </div>
+    <div class="ligne-reglage">
+      <span>Recentrer le kart sur la piste</span>
+      <button id="btn-recentrer">Recentrer</button>
+    </div>
+    <button class="btn-principal" id="btn-fermer-aide">Fermer</button>
+  </div>
+</div>
+
+<div class="overlay" id="overlay-pause">
+  <div class="carte">
+    <h2>⏸ Pause</h2>
+    <button class="btn-principal" id="btn-reprendre">Reprendre</button>
+    <button class="btn-secondaire" id="btn-recommencer">Recommencer</button>
+  </div>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+'use strict';
+/* Kart Turbo 3D — jeu de kart original, aucun asset externe à part Three.js. */
+
+// ---------- Constantes ----------
+const NB_TOURS = 3;
+const DEMI_LARGEUR = 7;              // demi-largeur de la piste (m)
+const LIMITE_CORRIDOR = 11;          // barrière (m du centre) : les pneus sont juste derrière, à 12,4 m
+const VITESSE_MAX = 38;              // m/s (~137 km/h affichés)
+const VITESSE_BOOST = 52;
+const NOMS = ['Toi', 'Roxane', 'Félix', 'Simone', 'Hugo', 'Léa', 'Mathis', 'Chloé'];
+const COULEURS = [0x12b5a5, 0xe2483d, 0xf2a007, 0x8e44ad, 0x2e7fd9, 0xef6fb0, 0x57b93c, 0xf5f0e6];
+const OBJETS = {
+  turbo:  { emoji: '🚀', nom: 'Turbo' },
+  banane: { emoji: '🍌', nom: 'Banane' },
+  etoile: { emoji: '⭐', nom: 'Étoile' }
+};
+
+// ---------- Circuit : spline fermée ----------
+const POINTS_CONTROLE = [
+  [0, 0], [62, -8], [112, -38], [132, -95], [106, -142], [56, -150],
+  [20, -186], [36, -238], [92, -258], [142, -236], [166, -186],
+  [150, -130], [186, -90], [176, -34], [122, 16], [56, 26]
+];
+const N_ECH = 900;
+const piste = [];       // {x,z,tx,tz,nx,nz,s}
+let LONGUEUR = 0;
+(function construirePiste() {
+  const pts = POINTS_CONTROLE.map(p => new THREE.Vector3(p[0], 0, p[1]));
+  const courbe = new THREE.CatmullRomCurve3(pts, true, 'catmullrom', 0.55);
+  const brut = courbe.getSpacedPoints(N_ECH); // N_ECH+1 points, dernier = premier
+  let s = 0;
+  for (let i = 0; i < N_ECH; i++) {
+    const p = brut[i], q = brut[i + 1];
+    if (i > 0) s += Math.hypot(p.x - brut[i - 1].x, p.z - brut[i - 1].z);
+    let tx = q.x - p.x, tz = q.z - p.z;
+    const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+    piste.push({ x: p.x, z: p.z, tx, tz, nx: -tz, nz: tx, s });
+  }
+  LONGUEUR = s + Math.hypot(brut[N_ECH].x - brut[N_ECH - 1].x, brut[N_ECH].z - brut[N_ECH - 1].z);
+  // courbure locale (angle de virage sur ~25 m devant), pour l'IA
+  const pas = LONGUEUR / N_ECH;
+  const devant = Math.round(25 / pas);
+  for (let i = 0; i < N_ECH; i++) {
+    const a = piste[i], b = piste[(i + devant) % N_ECH];
+    const cos = Math.max(-1, Math.min(1, a.tx * b.tx + a.tz * b.tz));
+    a.courbure = Math.acos(cos);
+  }
+})();
+function pointPiste(s, lateral) {
+  const ss = ((s % LONGUEUR) + LONGUEUR) % LONGUEUR;
+  const f = ss / LONGUEUR * N_ECH;
+  const i = Math.floor(f) % N_ECH, j = (i + 1) % N_ECH, t = f - Math.floor(f);
+  const a = piste[i], b = piste[j];
+  const x = a.x + (b.x - a.x) * t, z = a.z + (b.z - a.z) * t;
+  let tx = a.tx + (b.tx - a.tx) * t, tz = a.tz + (b.tz - a.tz) * t;
+  const l = Math.hypot(tx, tz) || 1; tx /= l; tz /= l;
+  return { x: x + (-tz) * lateral, z: z + tx * lateral, tx, tz, nx: -tz, nz: tx, indice: i };
+}
+
+// ---------- État du jeu ----------
+let etat = 'menu';            // menu | compte | course | fini
+let tempsCourse = 0;
+let compteRebours = 0;
+let dernierCompte = 4;
+let delaiResultats = 0;
+let gazAuto = localStorage.getItem('kart3d_gaz_auto') !== '0';
+let sonActif = localStorage.getItem('kart3d_son') !== '0';
+let meilleurTemps = parseFloat(localStorage.getItem('kart3d_record')) || 0;
+let modeTest = false;
+let piloteAuto = false;       // pour les tests automatisés seulement
+
+const entree = { gauche: false, droite: false, gaz: false, frein: false };
+let objetDemande = false;
+
+function nouveauKart(i) {
+  return {
+    id: i, nom: NOMS[i], couleur: COULEURS[i], estJoueur: i === 0,
+    x: 0, z: 0, cap: 0, vx: 0, vz: 0, vitesse: 0,
+    direction: 0, progression: 0, sPrecedent: 0, indice: 0, lateral: 0,
+    position: i + 1, tour: 1, fini: false, tempsFinal: 0,
+    objet: null, boost: 0, etoile: 0, glissade: 0, sensGlissade: 1,
+    derapage: 0, chargeDerapage: 0, horsPiste: false,
+    habilete: i === 0 ? 1 : 0.90 + Math.random() * 0.09,
+    voie: (Math.random() * 2 - 1) * 3.4, phase: Math.random() * 10,
+    delaiObjet: 0, tempsTourDebut: 0, meilleurTour: 0, dernierTourVu: 1,
+    tempsBlocage: 0, progBlocage: 0, recuperation: 0, pivotActif: false, sensPivot: 1
+  };
+}
+let karts = [];
+let boites = [];
+let bananes = [];
+
+function placerGrille() {
+  // ordre de départ : le joueur part 6e, les IA mélangées devant/derrière
+  const ordreIA = [1, 2, 3, 4, 5, 6, 7].sort(() => Math.random() - 0.5);
+  const ordre = ordreIA.slice(0, 5).concat([0], ordreIA.slice(5));
+  ordre.forEach((idKart, rang) => {
+    const k = karts[idKart];
+    const rangee = Math.floor(rang / 2);
+    const lateral = (rang % 2 === 0 ? -3.2 : 3.2);
+    const s = -10 - rangee * 7.5;
+    const p = pointPiste(s, lateral);
+    k.x = p.x; k.z = p.z; k.cap = Math.atan2(p.tx, p.tz);
+    k.vx = 0; k.vz = 0; k.vitesse = 0; k.direction = 0;
+    k.progression = s; k.sPrecedent = ((s % LONGUEUR) + LONGUEUR) % LONGUEUR;
+    k.indice = p.indice; k.lateral = lateral;
+    k.position = rang + 1; k.tour = 1; k.fini = false; k.tempsFinal = 0;
+    k.objet = null; k.boost = 0; k.etoile = 0; k.glissade = 0;
+    k.derapage = 0; k.chargeDerapage = 0; k.horsPiste = false;
+    k.delaiObjet = 0; k.tempsTourDebut = 0; k.meilleurTour = 0; k.dernierTourVu = 1;
+    k.tempsBlocage = 0; k.progBlocage = s; k.recuperation = 0; k.pivotActif = false;
+  });
+}
+function placerBoites() {
+  boites = [];
+  const fractions = [0.07, 0.28, 0.47, 0.66, 0.85];
+  fractions.forEach(fr => {
+    [-4.2, 0, 4.2].forEach(lat => {
+      const p = pointPiste(fr * LONGUEUR, lat);
+      boites.push({ x: p.x, z: p.z, actif: true, retour: 0, mesh: null });
+    });
+  });
+}
+function reinitialiser() {
+  karts = NOMS.map((_, i) => nouveauKart(i));
+  bananes = [];
+  placerGrille();
+  placerBoites();
+  tempsCourse = 0; delaiResultats = 0;
+  synchroniserObjets3D();
+}
+
+// ---------- Logique de course ----------
+function localiser(k, dt) {
+  // cherche l'échantillon le plus proche dans une fenêtre autour du dernier
+  // connu : empêche tout raccourci de fausser la progression.
+  let meilleur = k.indice, meilleureDist = Infinity;
+  for (let d = -70; d <= 70; d++) {
+    const i = ((k.indice + d) % N_ECH + N_ECH) % N_ECH;
+    const p = piste[i];
+    const dx = k.x - p.x, dz = k.z - p.z;
+    const dist = dx * dx + dz * dz;
+    if (dist < meilleureDist) { meilleureDist = dist; meilleur = i; }
+  }
+  k.indice = meilleur;
+  const p = piste[meilleur];
+  k.lateral = (k.x - p.x) * p.nx + (k.z - p.z) * p.nz;
+  const s = p.s + ((k.x - p.x) * p.tx + (k.z - p.z) * p.tz);
+  let delta = s - k.sPrecedent;
+  if (delta > LONGUEUR / 2) delta -= LONGUEUR;
+  if (delta < -LONGUEUR / 2) delta += LONGUEUR;
+  delta = Math.max(-3, Math.min(3, delta));
+  k.progression += delta;
+  k.sPrecedent = s;
+  k.horsPiste = Math.abs(k.lateral) > DEMI_LARGEUR;
+  appliquerBarriere(k, dt);
+}
+
+// Barrière du corridor : on ne quitte pas les abords du circuit, et le
+// contact se résout toujours en glissant le long des pneus, jamais en
+// restant collé dedans. Aucun amortissement global par pas de physique :
+// seule la composante qui fonce dans la barrière est absorbée (avec un
+// petit rebond si le choc est franc), la vitesse le long du circuit est
+// conservée.
+function appliquerBarriere(k, dt) {
+  const p = piste[k.indice];
+  k.lateral = (k.x - p.x) * p.nx + (k.z - p.z) * p.nz;
+  if (Math.abs(k.lateral) <= LIMITE_CORRIDOR) return;
+  const trop = Math.abs(k.lateral) - LIMITE_CORRIDOR;
+  const signe = Math.sign(k.lateral);
+  k.x -= p.nx * signe * trop;
+  k.z -= p.nz * signe * trop;
+  k.lateral = signe * LIMITE_CORRIDOR;
+  const vn = k.vx * p.nx + k.vz * p.nz;
+  if (vn * signe > 0) {
+    // choc franc : petit rebond vers l'intérieur, perte d'énergie sur le
+    // seul impact; frottement léger : on annule juste la composante
+    // sortante et on garde la vitesse tangentielle
+    const rebond = vn * signe > 5 ? 0.22 : 0;
+    k.vx -= p.nx * vn * (1 + rebond);
+    k.vz -= p.nz * vn * (1 + rebond);
+    if (k.estJoueur && vn * signe > 7) { sonChoc(); vibrer(30); }
+  }
+  // le cap pivote doucement vers la tangente pour repartir en glissant
+  // (sauf pendant une glissade : le kart doit finir son pivot)
+  if (dt && k.glissade <= 0) {
+    const sens = (Math.sin(k.cap) * p.tx + Math.cos(k.cap) * p.tz) >= 0 ? 1 : -1;
+    const angleTangente = Math.atan2(p.tx * sens, p.tz * sens);
+    let diff = angleTangente - k.cap;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    k.cap += Math.max(-2.2 * dt, Math.min(2.2 * dt, diff));
+  }
+}
+
+function donnerObjet(k) {
+  const r = Math.random();
+  let type;
+  if (k.position <= 2)      type = r < 0.55 ? 'banane' : (r < 0.95 ? 'turbo' : 'etoile');
+  else if (k.position >= 6) type = r < 0.15 ? 'banane' : (r < 0.60 ? 'turbo' : 'etoile');
+  else                      type = r < 0.35 ? 'banane' : (r < 0.80 ? 'turbo' : 'etoile');
+  k.objet = type;
+  if (!k.estJoueur) k.delaiObjet = 1 + Math.random() * 3.5;
+  if (k.estJoueur) { sonObjet(); majBoutonObjet(); }
+}
+
+function utiliserObjet(k) {
+  if (!k.objet || k.fini) return;
+  const type = k.objet;
+  k.objet = null;
+  if (type === 'turbo') {
+    k.boost = Math.max(k.boost, 1.7);
+    if (k.estJoueur) sonBoost();
+  } else if (type === 'etoile') {
+    k.etoile = 6.5;
+    k.boost = Math.max(k.boost, 6.5);
+    if (k.estJoueur) sonEtoile();
+  } else if (type === 'banane') {
+    const fx = Math.sin(k.cap), fz = Math.cos(k.cap);
+    bananes.push({ x: k.x - fx * 2.6, z: k.z - fz * 2.6, age: 0, proprietaire: k.id, mesh: null });
+    if (k.estJoueur) sonPose();
+  }
+  if (k.estJoueur) majBoutonObjet();
+}
+
+function faireGlisser(k) {
+  if (k.etoile > 0 || k.glissade > 0) return;
+  k.glissade = 1.25;
+  k.sensGlissade = Math.random() < 0.5 ? -1 : 1;
+  k.boost = 0; k.derapage = 0; k.chargeDerapage = 0;
+  if (k.estJoueur) { sonGlissade(); vibrer(60); }
+}
+
+function entreeIA(k, dt) {
+  const avance = 11 + Math.abs(k.vitesse) * 0.6;
+  const voieCible = Math.max(-4.6, Math.min(4.6, k.voie + Math.sin(tempsCourse * 0.25 + k.phase) * 1.6));
+  const cible = pointPiste(k.progression + avance, voieCible);
+  const angleCible = Math.atan2(cible.x - k.x, cible.z - k.z);
+  let diff = angleCible - k.cap;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  // anti-blocage : si la progression stagne (nez dans la barrière après une
+  // glissade, par exemple), reculer brièvement en braquant pour se dégager
+  if (k.recuperation > 0) {
+    k.recuperation -= dt;
+    return { direction: -Math.sign(diff || 1), gaz: false, frein: true, derape: false, vMax: VITESSE_MAX };
+  }
+  // mauvais sens (après une glissade) : ralentir et pivoter vers la cible
+  // plutôt que foncer à contresens en tournant en rond
+  const tangente = piste[k.indice];
+  const sensCircuit = Math.sin(k.cap) * tangente.tx + Math.cos(k.cap) * tangente.tz;
+  if (sensCircuit < -0.45 && tempsCourse > 5 && !k.fini) {
+    // sens de pivot figé : près de 180°, le signe de diff bascule sans arrêt
+    if (!k.pivotActif) { k.pivotActif = true; k.sensPivot = diff >= 0 ? 1 : -1; }
+    k.tempsBlocage = 0; k.progBlocage = k.progression;
+    return { direction: k.sensPivot, gaz: false, frein: k.vitesse > 3, derape: false, vMax: VITESSE_MAX };
+  }
+  if (sensCircuit > 0) k.pivotActif = false;
+  k.tempsBlocage += dt;
+  if (k.progression - k.progBlocage > 2) { k.progBlocage = k.progression; k.tempsBlocage = 0; }
+  else if (k.tempsBlocage > 1.5 && tempsCourse > 5 && !k.fini) {
+    k.recuperation = 0.9; k.tempsBlocage = 0; k.progBlocage = k.progression;
+  }
+  // vitesse visée selon la courbure devant
+  const devant = piste[(k.indice + 42) % N_ECH];
+  const vMaxIA = VITESSE_MAX * k.habilete * facteurRattrapage(k);
+  const vVirage = Math.max(15, vMaxIA * (1 - Math.min(0.62, devant.courbure * 0.85)));
+  const frein = k.vitesse > vVirage + 2.5 && k.boost <= 0;
+  const derape = Math.abs(diff) > 0.62 && k.vitesse > 20 && !frein;
+  // objets IA : usage simple et espacé
+  if (k.objet && !k.estJoueur) {
+    k.delaiObjet -= dt;
+    if (k.delaiObjet <= 0) {
+      if (k.objet === 'banane') {
+        const derriere = karts.some(o => o !== k && k.progression - o.progression > 0 && k.progression - o.progression < 22);
+        if (derriere || Math.random() < 0.3) utiliserObjet(k); else k.delaiObjet = 1.2;
+      } else if (k.objet === 'turbo' && devant.courbure > 0.55) {
+        k.delaiObjet = 0.8; // garde le turbo pour une ligne droite
+      } else {
+        utiliserObjet(k);
+      }
+    }
+  }
+  return { direction: Math.max(-1, Math.min(1, diff * 1.5)), gaz: true, frein, derape, vMax: vMaxIA };
+}
+function facteurRattrapage(k) {
+  if (k.estJoueur) return 1;
+  const ecart = karts[0].progression - k.progression;
+  return Math.max(0.93, Math.min(1.07, 1 + ecart * 0.00055));
+}
+
+function avancerKart(k, cmd, dt) {
+  if (k.boost > 0) k.boost -= dt;
+  if (k.etoile > 0) k.etoile -= dt;
+  const fx = Math.sin(k.cap), fz = Math.cos(k.cap);
+
+  if (k.glissade > 0) {
+    k.glissade -= dt;
+    k.cap += k.sensGlissade * 9 * dt * Math.min(1, k.glissade);
+    k.vx *= Math.exp(-2.6 * dt); k.vz *= Math.exp(-2.6 * dt);
+    k.x += k.vx * dt; k.z += k.vz * dt;
+    k.vitesse = k.vx * fx + k.vz * fz;
+    localiser(k, dt);
+    return;
+  }
+
+  // direction lissée : réponse quasi immédiate pour le joueur (plein
+  // braquage en ~70 ms), un peu plus douce pour les IA (anti-oscillation)
+  const cibleDir = cmd.direction;
+  const pasDir = (k.estJoueur ? 15 : 8) * dt;
+  k.direction += Math.max(-pasDir, Math.min(pasDir, cibleDir - k.direction));
+
+  // dérapage : frein tenu en tournant à bonne vitesse
+  const veutDeraper = cmd.derape && Math.abs(k.direction) > 0.35 && k.vitesse > 16;
+  if (veutDeraper) {
+    if (k.derapage === 0) k.derapage = Math.sign(k.direction);
+    if (Math.sign(k.direction) === k.derapage) k.chargeDerapage += dt;
+  } else if (k.derapage !== 0) {
+    if (k.chargeDerapage > 0.55) {
+      k.boost = Math.max(k.boost, Math.min(1.5, 0.5 + k.chargeDerapage * 0.55));
+      if (k.estJoueur) sonBoost();
+    }
+    k.derapage = 0; k.chargeDerapage = 0;
+  }
+  const enDerapage = k.derapage !== 0;
+
+  // taux de lacet franc, modulé par la vitesse : monte vite dès que le
+  // kart roule, plafonne en douceur à pleine vitesse pour rester stable
+  // en ligne droite (~123°/s mesurés à pleine vitesse, rayon ~15 m)
+  const vAbs = Math.abs(k.vitesse);
+  const facteurVitesse = (vAbs / (vAbs + 7)) *
+    (1 - 0.15 * Math.min(1, vAbs / VITESSE_MAX));
+  // les IA tournent un peu moins fort que le joueur : même physique,
+  // mais sans oscillation autour de leur trajectoire cible
+  let tauxVirage = 3.1 * facteurVitesse * (enDerapage ? 1.45 : 1) * (k.estJoueur ? 1 : 0.85);
+  k.cap += k.direction * tauxVirage * dt * (k.vitesse < -0.5 ? -1 : 1);
+
+  // décomposition de la vitesse : avant / latérale (adhérence)
+  const nfx = Math.sin(k.cap), nfz = Math.cos(k.cap);
+  let vAvant = k.vx * nfx + k.vz * nfz;
+  let vLatX = k.vx - nfx * vAvant, vLatZ = k.vz - nfz * vAvant;
+  const adherence = enDerapage ? 2.1 : 8.5;
+  const amorti = Math.exp(-adherence * dt);
+  vLatX *= amorti; vLatZ *= amorti;
+
+  // moteur
+  let vMax = (cmd.vMax || VITESSE_MAX);
+  if (k.boost > 0) vMax = VITESSE_BOOST;
+  if (k.horsPiste && k.etoile <= 0) vMax = Math.min(vMax, VITESSE_MAX * 0.46);
+  const gaz = cmd.gaz || k.boost > 0;
+  if (gaz) {
+    const accel = (k.boost > 0 ? 26 : 15) * (k.horsPiste && k.etoile <= 0 ? 0.55 : 1);
+    if (vAvant < vMax) vAvant = Math.min(vMax, vAvant + accel * dt * (1 - 0.55 * Math.max(0, vAvant) / vMax));
+    else vAvant = Math.max(vMax, vAvant - 14 * dt);
+  } else {
+    vAvant -= vAvant * 0.55 * dt + Math.sign(vAvant) * 2.2 * dt;
+    if (Math.abs(vAvant) < 0.4) vAvant = 0;
+  }
+  if (cmd.frein && !enDerapage) {
+    if (vAvant > 1) vAvant = Math.max(0, vAvant - 30 * dt);
+    else vAvant = Math.max(-9, vAvant - 9 * dt); // marche arrière lente
+  }
+  if (enDerapage) vAvant = Math.max(13, vAvant - 3.2 * dt);
+
+  k.vx = nfx * vAvant + vLatX;
+  k.vz = nfz * vAvant + vLatZ;
+  k.x += k.vx * dt;
+  k.z += k.vz * dt;
+  k.vitesse = vAvant;
+  localiser(k, dt);
+}
+
+// Collisions kart-kart en capsule : deux cercles par kart (avant/arrière),
+// parce qu'un seul cercle de 1,15 m laissait le nez traverser le kart de
+// devant de plus d'un mètre avant de réagir. Solveur itératif : séparation
+// positionnelle répartie (le kart coincé contre la barrière bouge moins,
+// l'autre prend le reste), impulsion avec petit rebond et frottement
+// tangentiel pour ne pas rester collés en train, puis re-clamp barrière
+// pour qu'une poussée ne traverse jamais les pneus.
+const RAYON_KART = 1.02, DECALAGE_CAPSULE = 0.8;
+function cerclesKart(k) {
+  const fx = Math.sin(k.cap), fz = Math.cos(k.cap);
+  return [
+    { x: k.x + fx * DECALAGE_CAPSULE, z: k.z + fz * DECALAGE_CAPSULE },
+    { x: k.x - fx * DECALAGE_CAPSULE, z: k.z - fz * DECALAGE_CAPSULE }
+  ];
+}
+function collisions() {
+  for (let iteration = 0; iteration < 3; iteration++) {
+    for (let i = 0; i < karts.length; i++) {
+      for (let j = i + 1; j < karts.length; j++) {
+        const a = karts[i], b = karts[j];
+        const dx0 = b.x - a.x, dz0 = b.z - a.z;
+        if (dx0 * dx0 + dz0 * dz0 > 4.2 * 4.2) continue;
+        for (const ca of cerclesKart(a)) {
+          for (const cb of cerclesKart(b)) {
+            let dx = cb.x - ca.x, dz = cb.z - ca.z;
+            let d2 = dx * dx + dz * dz;
+            const minDist = RAYON_KART * 2;
+            if (d2 >= minDist * minDist) continue;
+            if (d2 < 1e-6) { // centres confondus : normale déterministe
+              dx = Math.cos(a.cap); dz = -Math.sin(a.cap); d2 = 1;
+            }
+            const d = Math.sqrt(d2), ux = dx / d, uz = dz / d;
+            const penetration = minDist - d;
+            // répartition : un kart déjà contre la barrière cède moins
+            const poidsA = Math.abs(a.lateral) > LIMITE_CORRIDOR - 1.3 ? 0.18 : 0.5;
+            const poidsB = Math.abs(b.lateral) > LIMITE_CORRIDOR - 1.3 ? 0.18 : 0.5;
+            const total = poidsA + poidsB;
+            a.x -= ux * penetration * (poidsA / total);
+            a.z -= uz * penetration * (poidsA / total);
+            b.x += ux * penetration * (poidsB / total);
+            b.z += uz * penetration * (poidsB / total);
+            if (iteration === 0) {
+              if (a.etoile > 0 && b.etoile <= 0) faireGlisser(b);
+              else if (b.etoile > 0 && a.etoile <= 0) faireGlisser(a);
+              else {
+                // impulsion : rebond léger + frottement tangentiel
+                const rvx = b.vx - a.vx, rvz = b.vz - a.vz;
+                const vn = rvx * ux + rvz * uz;
+                if (vn < 0) {
+                  const impulsion = -(1 + 0.18) * vn / 2;
+                  a.vx -= ux * impulsion; a.vz -= uz * impulsion;
+                  b.vx += ux * impulsion; b.vz += uz * impulsion;
+                  const tx = -uz, tz = ux;
+                  const vt = rvx * tx + rvz * tz;
+                  a.vx += tx * vt * 0.06; a.vz += tz * vt * 0.06;
+                  b.vx -= tx * vt * 0.06; b.vz -= tz * vt * 0.06;
+                  if ((a.estJoueur || b.estJoueur) && -vn > 6) { sonChoc(); vibrer(35); }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    karts.forEach(k => appliquerBarriere(k, 0));
+  }
+}
+
+// Contact kart-objet en ellipse orientée selon le cap : le nez et
+// l'arrière comptent plus loin que les flancs, comme le kart visuel
+function toucheKart(k, x, z, demiLong, demiLarge) {
+  const dx = x - k.x, dz = z - k.z;
+  const fx = Math.sin(k.cap), fz = Math.cos(k.cap);
+  const longitudinal = dx * fx + dz * fz;
+  const lateral = dx * fz - dz * fx;
+  return (longitudinal / demiLong) ** 2 + (lateral / demiLarge) ** 2 < 1;
+}
+
+function majPositions() {
+  const tri = karts.slice().sort((a, b) => {
+    if (a.fini && b.fini) return a.tempsFinal - b.tempsFinal;
+    if (a.fini) return -1;
+    if (b.fini) return 1;
+    return b.progression - a.progression;
+  });
+  tri.forEach((k, i) => { k.position = i + 1; });
+  return tri;
+}
+
+function mettreAJour(dt) {
+  // sous-pas physiques fins : à 52 m/s (turbo), un pas de 1/60 déplace de
+  // 0,87 m, assez pour sauter par-dessus une banane ou traverser un kart
+  // en choc frontal; 1/120 borne le déplacement à ~0,43 m par pas
+  if (dt > 1 / 90) {
+    const n = Math.ceil(dt / (1 / 120));
+    for (let i = 0; i < n; i++) mettreAJour(dt / n);
+    return;
+  }
+  if (etat === 'compte') {
+    compteRebours -= dt;
+    const n = Math.ceil(compteRebours);
+    if (n !== dernierCompte && n >= 1 && n <= 3) { dernierCompte = n; afficherCentre(String(n)); sonCompte(false); }
+    if (compteRebours <= 0) {
+      etat = 'course'; tempsCourse = 0;
+      afficherCentre('GO !', 900); sonCompte(true);
+      karts.forEach(k => { k.tempsTourDebut = 0; });
+    }
+    return;
+  }
+  if (etat !== 'course' && etat !== 'fini') return;
+  tempsCourse += dt;
+
+  // commandes
+  const joueur = karts[0];
+  let cmdJoueur;
+  if (piloteAuto) {
+    cmdJoueur = entreeIA(joueur, dt);
+    if (joueur.objet && Math.random() < dt * 0.5) utiliserObjet(joueur);
+  } else {
+    const manette = lireManette();
+    // Convention du cap : avant = (sin cap, cos cap), donc cap qui augmente
+    // = virage à GAUCHE à l'écran. L'entrée « droite » (bouton ▶, flèche
+    // droite, manche vers la droite = +1) doit donc valoir -1 ici.
+    const dir = (entree.gauche ? 1 : 0) - (entree.droite ? 1 : 0) - (manette ? manette.direction : 0);
+    cmdJoueur = {
+      direction: Math.max(-1, Math.min(1, dir)),
+      gaz: gazAuto || entree.gaz || (manette && manette.gaz),
+      frein: entree.frein || (manette && manette.frein),
+      derape: entree.frein || (manette && manette.frein)
+    };
+    if (objetDemande || (manette && manette.objet)) utiliserObjet(joueur);
+  }
+  objetDemande = false;
+
+  karts.forEach(k => {
+    if (k.fini && !k.estJoueur) {
+      // les IA finissent leur tour de décélération tranquillement
+      avancerKart(k, entreeIA(k, dt), dt);
+    } else if (k.estJoueur) {
+      avancerKart(k, etat === 'fini' ? entreeIA(k, dt) : cmdJoueur, dt);
+    } else {
+      avancerKart(k, entreeIA(k, dt), dt);
+    }
+  });
+  collisions();
+
+  // boîtes à objets
+  boites.forEach(bx => {
+    if (!bx.actif) {
+      bx.retour -= dt;
+      if (bx.retour <= 0) bx.actif = true;
+      return;
+    }
+    for (const k of karts) {
+      if (k.objet || k.fini) continue;
+      if (toucheKart(k, bx.x, bx.z, 2.3, 1.7)) {
+        bx.actif = false; bx.retour = 6;
+        donnerObjet(k);
+        break;
+      }
+    }
+  });
+
+  // bananes
+  bananes = bananes.filter(bn => {
+    bn.age += dt;
+    if (bn.age > 45) { retirerBanane3D(bn); return false; }
+    for (const k of karts) {
+      if (bn.age < 0.8 && k.id === bn.proprietaire) continue;
+      if (toucheKart(k, bn.x, bn.z, 1.95, 1.2)) {
+        if (k.etoile > 0) { retirerBanane3D(bn); return false; }
+        faireGlisser(k);
+        retirerBanane3D(bn);
+        return false;
+      }
+    }
+    return true;
+  });
+
+  // tours et arrivées
+  karts.forEach(k => {
+    const tour = Math.max(1, Math.min(NB_TOURS, Math.floor(k.progression / LONGUEUR) + 1));
+    if (tour !== k.tour) {
+      if (k.estJoueur && etat === 'course') {
+        const tempsTour = tempsCourse - k.tempsTourDebut;
+        if (k.tour >= 1 && tempsTour > 5 && (!k.meilleurTour || tempsTour < k.meilleurTour)) k.meilleurTour = tempsTour;
+        k.tempsTourDebut = tempsCourse;
+        if (tour === NB_TOURS) afficherBanniere('🏁 Dernier tour !');
+        else afficherBanniere('Tour ' + tour + '/' + NB_TOURS);
+        sonTour();
+      }
+      k.tour = tour;
+    }
+    if (!k.fini && k.progression >= NB_TOURS * LONGUEUR) {
+      k.fini = true;
+      k.tempsFinal = tempsCourse;
+      if (k.estJoueur && etat === 'course') {
+        etat = 'fini';
+        delaiResultats = 1.6;
+        afficherBanniere('🏁 Arrivée !');
+        sonArrivee();
+      }
+    }
+  });
+  majPositions();
+
+  if (etat === 'fini') {
+    delaiResultats -= dt;
+    if (delaiResultats <= 0) afficherResultats();
+  }
+}
+
+// ---------- Scène 3D ----------
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x79b5e0);
+scene.fog = new THREE.Fog(0x79b5e0, 160, 520);
+const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.1, 900);
+const rendu = new THREE.WebGLRenderer({ antialias: true });
+rendu.setPixelRatio(Math.min(devicePixelRatio, 2));
+rendu.setSize(innerWidth, innerHeight);
+document.getElementById('scene').appendChild(rendu.domElement);
+scene.add(new THREE.HemisphereLight(0xcfe8ff, 0x4a7a3a, 0.95));
+const soleil = new THREE.DirectionalLight(0xfff2d8, 0.85);
+soleil.position.set(120, 180, 60);
+scene.add(soleil);
+
+function textureCanvas(w, h, dessiner) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  dessiner(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  return t;
+}
+// herbe
+const texHerbe = textureCanvas(256, 256, (g, w, h) => {
+  g.fillStyle = '#57a047'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 2600; i++) {
+    g.fillStyle = ['#4c9140', '#63b054', '#529a46'][i % 3];
+    g.fillRect(Math.random() * w, Math.random() * h, 3, 3);
+  }
+});
+texHerbe.repeat.set(90, 90);
+const sol = new THREE.Mesh(
+  new THREE.PlaneGeometry(1100, 1100),
+  new THREE.MeshLambertMaterial({ map: texHerbe })
+);
+sol.rotation.x = -Math.PI / 2;
+sol.position.set(95, -0.05, -115);
+scene.add(sol);
+
+// piste : ruban le long de la spline, texture asphalte + bordures
+const texPiste = textureCanvas(256, 256, (g, w, h) => {
+  g.fillStyle = '#3d4148'; g.fillRect(0, 0, w, h);
+  for (let i = 0; i < 1500; i++) {
+    g.fillStyle = i % 2 ? '#454a52' : '#363b42';
+    g.fillRect(Math.random() * w, Math.random() * h, 2, 2);
+  }
+  // vibreurs rouge/blanc sur les bords (u = travers, v = longueur)
+  for (let y = 0; y < h; y += 32) {
+    g.fillStyle = (y / 32) % 2 ? '#d93a2e' : '#f4f4f4';
+    g.fillRect(0, y, 14, 32); g.fillRect(w - 14, y, 14, 32);
+  }
+  g.fillStyle = 'rgba(255,255,255,.85)';
+  g.fillRect(16, 0, 4, h); g.fillRect(w - 20, 0, 4, h);
+  // ligne centrale pointillée
+  g.fillRect(w / 2 - 3, 8, 6, 90);
+});
+(function construireRuban() {
+  const positions = [], uvs = [], indices = [];
+  const repetitions = Math.round(LONGUEUR / 14);
+  for (let i = 0; i <= N_ECH; i++) {
+    const p = piste[i % N_ECH];
+    positions.push(p.x - p.nx * DEMI_LARGEUR, 0, p.z - p.nz * DEMI_LARGEUR);
+    positions.push(p.x + p.nx * DEMI_LARGEUR, 0, p.z + p.nz * DEMI_LARGEUR);
+    const v = i / N_ECH * repetitions;
+    uvs.push(0, v, 1, v);
+    if (i < N_ECH) {
+      const a = i * 2;
+      indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  scene.add(new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ map: texPiste })));
+})();
+// Règle d'audit du décor : aucun élément au sol ne doit empiéter sur le
+// corridor roulable (LIMITE_CORRIDOR) d'AUCUNE section du circuit. Le
+// tracé se replie près de lui-même (sections à 26,6 m), donc un décor
+// placé « à côté » de sa section peut se retrouver en pleine rue de la
+// section voisine : c'était le cas de piles de pneus à 2,7 m d'un centre
+// de piste, d'un poteau d'arche à 3,2 m et d'un coin de gradins à 2,1 m.
+// Chaque placement est donc vérifié contre tous les échantillons.
+const decorPositions = []; // {type, x, z, r} pour l'audit automatisé
+function distanceMinPiste(x, z) {
+  let m = Infinity;
+  for (let i = 0; i < N_ECH; i += 2) {
+    const p = piste[i];
+    const d = (x - p.x) * (x - p.x) + (z - p.z) * (z - p.z);
+    if (d < m) m = d;
+  }
+  return Math.sqrt(m);
+}
+// ligne de départ à damier
+(function ligneDepart() {
+  const tex = textureCanvas(128, 32, (g, w, h) => {
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 16; x++) {
+      g.fillStyle = (x + y) % 2 ? '#111' : '#fff';
+      g.fillRect(x * 8, y * 8, 8, 8);
+    }
+  });
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  const p = pointPiste(0, 0);
+  const ligne = new THREE.Mesh(
+    new THREE.PlaneGeometry(DEMI_LARGEUR * 2, 3),
+    new THREE.MeshBasicMaterial({ map: tex })
+  );
+  ligne.rotation.x = -Math.PI / 2;
+  ligne.rotation.z = -Math.atan2(p.tx, p.tz);
+  ligne.position.set(p.x, 0.02, p.z);
+  scene.add(ligne);
+  // Arche : pas au-dessus de la ligne de départ, parce que le circuit
+  // repasse à quelques mètres d'un des poteaux à cet endroit (poteau en
+  // pleine rue de l'autre section). À s=45 m, les deux poteaux, placés
+  // derrière la barrière à 12,4 m, sont dégagés de toutes les sections.
+  const pa = pointPiste(45, 0);
+  const matPoteau = new THREE.MeshLambertMaterial({ color: 0x24507a });
+  [-1, 1].forEach(cote => {
+    const poteau = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.45, 9, 10), matPoteau);
+    const px = pa.x + pa.nx * cote * 12.4, pz = pa.z + pa.nz * cote * 12.4;
+    poteau.position.set(px, 4.5, pz);
+    scene.add(poteau);
+    decorPositions.push({ type: 'poteau', x: px, z: pz, r: 0.45 });
+  });
+  const poutre = new THREE.Mesh(new THREE.BoxGeometry(12.4 * 2 + 1.5, 1.5, 0.7),
+    new THREE.MeshLambertMaterial({ color: 0xffd94d }));
+  poutre.position.set(pa.x, 8.6, pa.z);
+  poutre.rotation.y = Math.atan2(pa.tx, pa.tz) + Math.PI / 2;
+  scene.add(poutre);
+})();
+
+// décor : arbres, montagnes, nuages, gradins, pneus
+(function decor() {
+  const matTronc = new THREE.MeshLambertMaterial({ color: 0x6b4a2b });
+  const matFeuilles = new THREE.MeshLambertMaterial({ color: 0x2e7a34 });
+  const matFeuilles2 = new THREE.MeshLambertMaterial({ color: 0x3c9440 });
+  let places = 0, essais = 0;
+  while (places < 130 && essais < 900) {
+    essais++;
+    const x = -90 + Math.random() * 380, z = -350 + Math.random() * 470;
+    const taille = 0.8 + Math.random() * 0.9;
+    // tronc et cime (rayon 2,4 × taille) hors du corridor de toute section
+    if (distanceMinPiste(x, z) < LIMITE_CORRIDOR + 2.4 * taille + 0.6) continue;
+    const arbre = new THREE.Group();
+    const tronc = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.5, 2.2, 7), matTronc);
+    tronc.position.y = 1.1;
+    arbre.add(tronc);
+    const cime = new THREE.Mesh(new THREE.ConeGeometry(2.4, 6.5, 8), Math.random() < 0.5 ? matFeuilles : matFeuilles2);
+    cime.position.y = 5.2;
+    arbre.add(cime);
+    arbre.position.set(x, 0, z);
+    arbre.scale.setScalar(taille);
+    scene.add(arbre);
+    decorPositions.push({ type: 'arbre', x, z, r: 2.4 * taille });
+    places++;
+  }
+  const matMontagne = new THREE.MeshLambertMaterial({ color: 0x6f8fae });
+  const matNeige = new THREE.MeshLambertMaterial({ color: 0xffffff });
+  [[-190, -300, 150], [330, -330, 180], [60, -470, 200], [380, 40, 140], [-230, 60, 130]].forEach(m => {
+    const montagne = new THREE.Mesh(new THREE.ConeGeometry(m[2] * 0.62, m[2], 7), matMontagne);
+    montagne.position.set(m[0], m[2] / 2 - 4, m[1]);
+    scene.add(montagne);
+    const neige = new THREE.Mesh(new THREE.ConeGeometry(m[2] * 0.2, m[2] * 0.32, 7), matNeige);
+    neige.position.set(m[0], m[2] - m[2] * 0.16 - 4, m[1]);
+    scene.add(neige);
+  });
+  const matNuage = new THREE.MeshLambertMaterial({ color: 0xffffff, transparent: true, opacity: 0.9 });
+  for (let i = 0; i < 14; i++) {
+    const nuage = new THREE.Group();
+    for (let j = 0; j < 3; j++) {
+      const boule = new THREE.Mesh(new THREE.SphereGeometry(6 + Math.random() * 6, 10, 8), matNuage);
+      boule.position.set(j * 8 - 8, Math.random() * 2, Math.random() * 4);
+      boule.scale.y = 0.45;
+      nuage.add(boule);
+    }
+    nuage.position.set(-160 + Math.random() * 520, 62 + Math.random() * 30, -400 + Math.random() * 560);
+    scene.add(nuage);
+  }
+  // gradins près du départ, reculés à -30 m : à -20 m, un coin de la
+  // structure tombait à 2,1 m du centre d'une autre section de piste
+  const p = pointPiste(0, -30);
+  const gradins = new THREE.Group();
+  const matGradin = new THREE.MeshLambertMaterial({ color: 0xb8c4cf });
+  for (let r = 0; r < 5; r++) {
+    const rangee = new THREE.Mesh(new THREE.BoxGeometry(34, 1.1, 2.2), matGradin);
+    rangee.position.set(0, 1 + r * 1.15, -r * 2.1);
+    gradins.add(rangee);
+    for (let sIdx = 0; sIdx < 22; sIdx++) {
+      const spectateur = new THREE.Mesh(new THREE.SphereGeometry(0.42, 7, 6),
+        new THREE.MeshLambertMaterial({ color: COULEURS[(r * 22 + sIdx) % COULEURS.length] }));
+      spectateur.position.set(-16 + sIdx * 1.5 + Math.random() * 0.5, 2 + r * 1.15, -r * 2.1);
+      gradins.add(spectateur);
+    }
+  }
+  const toit = new THREE.Mesh(new THREE.BoxGeometry(36, 0.5, 13),
+    new THREE.MeshLambertMaterial({ color: 0x24507a }));
+  toit.position.set(0, 9.4, -4);
+  gradins.add(toit);
+  gradins.position.set(p.x, 0, p.z);
+  gradins.rotation.y = Math.atan2(p.tx, p.tz) + Math.PI;
+  scene.add(gradins);
+  // coins de la structure (toit 36 × 13) pour l'audit d'empiètement
+  [-18, 18].forEach(lx => [-10.5, 2.5].forEach(lz => {
+    const rot = gradins.rotation.y;
+    decorPositions.push({ type: 'gradin',
+      x: p.x + lx * Math.cos(rot) + lz * Math.sin(rot),
+      z: p.z - lx * Math.sin(rot) + lz * Math.cos(rot), r: 0 });
+  }));
+  // piles de pneus derrière la barrière (centre à 12,4 m, bord intérieur
+  // à ~11,5 m, juste derrière la limite de corridor de 11 m), espacées.
+  // Une pile qui empiéterait sur le corridor d'une autre section du
+  // circuit est simplement sautée : la barrière reste, sans obstacle
+  // visuel dans la rue voisine.
+  const matPneu = new THREE.MeshLambertMaterial({ color: 0x22262b });
+  const matPneuRouge = new THREE.MeshLambertMaterial({ color: 0xd93a2e });
+  const matPneuBlanc = new THREE.MeshLambertMaterial({ color: 0xf0f0f0 });
+  for (let i = 0; i < N_ECH; i += 26) {
+    const pt = piste[i];
+    [-1, 1].forEach(cote => {
+      if (pt.courbure < 0.12 && (i / 26) % 2 === 0) return; // moins de pneus en ligne droite
+      const px = pt.x + pt.nx * cote * 12.4, pz = pt.z + pt.nz * cote * 12.4;
+      if (distanceMinPiste(px, pz) < 12.2) return;
+      const pile = new THREE.Group();
+      for (let h = 0; h < 3; h++) {
+        const pneu = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.3, 8, 14),
+          h === 1 ? (cote > 0 ? matPneuRouge : matPneuBlanc) : matPneu);
+        pneu.rotation.x = Math.PI / 2;
+        pneu.position.y = 0.32 + h * 0.58;
+        pile.add(pneu);
+      }
+      pile.position.set(px, 0, pz);
+      scene.add(pile);
+      decorPositions.push({ type: 'pneu', x: px, z: pz, r: 0.92 });
+    });
+  }
+})();
+
+// modèles de kart
+function construireKartMesh(k) {
+  const groupe = new THREE.Group();
+  const matCarrosserie = new THREE.MeshLambertMaterial({ color: k.couleur });
+  const matSombre = new THREE.MeshLambertMaterial({ color: 0x22262b });
+  const corps = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.42, 2.5), matCarrosserie);
+  corps.position.y = 0.42;
+  groupe.add(corps);
+  const nez = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.3, 0.85), matCarrosserie);
+  nez.position.set(0, 0.36, 1.55);
+  groupe.add(nez);
+  const siege = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.75, 0.3), matSombre);
+  siege.position.set(0, 0.78, -0.85);
+  groupe.add(siege);
+  const aileron = new THREE.Mesh(new THREE.BoxGeometry(1.65, 0.1, 0.45), matCarrosserie);
+  aileron.position.set(0, 1.02, -1.3);
+  groupe.add(aileron);
+  [-0.6, 0.6].forEach(x => {
+    const support = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.5, 0.12), matSombre);
+    support.position.set(x, 0.75, -1.3);
+    groupe.add(support);
+  });
+  // pilote : torse + casque de la couleur du kart
+  const torse = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.42, 0.72, 10),
+    new THREE.MeshLambertMaterial({ color: 0x33455c }));
+  torse.position.set(0, 0.95, -0.45);
+  groupe.add(torse);
+  const casque = new THREE.Mesh(new THREE.SphereGeometry(0.4, 14, 12), matCarrosserie);
+  casque.position.set(0, 1.55, -0.45);
+  groupe.add(casque);
+  const visiere = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.2, 0.18),
+    new THREE.MeshLambertMaterial({ color: 0x18222e }));
+  visiere.position.set(0, 1.55, -0.12);
+  groupe.add(visiere);
+  const volant = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.06, 8, 16), matSombre);
+  volant.position.set(0, 0.95, 0.25);
+  volant.rotation.x = -0.7;
+  groupe.add(volant);
+  // roues
+  const roues = [];
+  const geoRoue = new THREE.CylinderGeometry(0.42, 0.42, 0.36, 14);
+  [[-0.85, 0.95], [0.85, 0.95], [-0.88, -0.95], [0.88, -0.95]].forEach(pos => {
+    const pivot = new THREE.Group();
+    pivot.position.set(pos[0], 0.42, pos[1]);
+    const roue = new THREE.Mesh(geoRoue, matSombre);
+    roue.rotation.z = Math.PI / 2;
+    pivot.add(roue);
+    const moyeu = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.4, 10),
+      new THREE.MeshLambertMaterial({ color: 0xd8dee6 }));
+    moyeu.rotation.z = Math.PI / 2;
+    pivot.add(moyeu);
+    groupe.add(pivot);
+    roues.push(pivot);
+  });
+  // ombre portée simple
+  const ombre = new THREE.Mesh(new THREE.CircleGeometry(1.45, 18),
+    new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28 }));
+  ombre.rotation.x = -Math.PI / 2;
+  ombre.position.y = 0.03;
+  ombre.scale.set(1, 1.5, 1);
+  groupe.add(ombre);
+  // flamme de turbo
+  const flamme = new THREE.Mesh(new THREE.ConeGeometry(0.42, 1.7, 10),
+    new THREE.MeshBasicMaterial({ color: 0x3fa9ff, transparent: true, opacity: 0.85 }));
+  flamme.rotation.x = Math.PI / 2;
+  flamme.position.set(0, 0.45, -2.1);
+  flamme.visible = false;
+  groupe.add(flamme);
+  // anneau d'étoile
+  const anneau = new THREE.Mesh(new THREE.TorusGeometry(1.55, 0.09, 8, 28),
+    new THREE.MeshBasicMaterial({ color: 0xffd94d }));
+  anneau.rotation.x = Math.PI / 2;
+  anneau.position.y = 0.25;
+  anneau.visible = false;
+  groupe.add(anneau);
+  groupe.userData = { roues, flamme, anneau, matCarrosserie, couleurBase: k.couleur, rotationRoues: 0 };
+  scene.add(groupe);
+  return groupe;
+}
+let kartMeshes = [];
+const texBoite = textureCanvas(128, 128, (g, w, h) => {
+  const degrade = g.createLinearGradient(0, 0, w, h);
+  degrade.addColorStop(0, '#ff9d5c'); degrade.addColorStop(0.5, '#ff6fb0'); degrade.addColorStop(1, '#7a5cff');
+  g.fillStyle = degrade; g.fillRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(255,255,255,.9)'; g.lineWidth = 7; g.strokeRect(6, 6, w - 12, h - 12);
+  g.fillStyle = '#fff'; g.font = '900 84px system-ui, sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('?', w / 2, h / 2 + 4);
+});
+texBoite.wrapS = texBoite.wrapT = THREE.ClampToEdgeWrapping;
+let boiteMeshes = [];
+let bananeMeshes = new Map();
+
+function construireBananeMesh() {
+  const groupe = new THREE.Group();
+  const mat = new THREE.MeshLambertMaterial({ color: 0xffd94d });
+  for (let i = 0; i < 3; i++) {
+    const peau = new THREE.Mesh(new THREE.ConeGeometry(0.22, 1.05, 7), mat);
+    const angle = i / 3 * Math.PI * 2;
+    peau.position.set(Math.cos(angle) * 0.3, 0.42, Math.sin(angle) * 0.3);
+    peau.rotation.z = Math.cos(angle) * 0.75;
+    peau.rotation.x = -Math.sin(angle) * 0.75;
+    groupe.add(peau);
+  }
+  const centre = new THREE.Mesh(new THREE.SphereGeometry(0.3, 10, 8), mat);
+  centre.position.y = 0.28;
+  groupe.add(centre);
+  return groupe;
+}
+function retirerBanane3D(bn) {
+  const mesh = bananeMeshes.get(bn);
+  if (mesh) { scene.remove(mesh); bananeMeshes.delete(bn); }
+  bn.mesh = null;
+}
+function synchroniserObjets3D() {
+  // (re)construit les meshes liés à l'état : karts, boîtes, bananes
+  kartMeshes.forEach(m => scene.remove(m));
+  kartMeshes = karts.map(k => construireKartMesh(k));
+  boiteMeshes.forEach(m => scene.remove(m));
+  boiteMeshes = boites.map(bx => {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(1.5, 1.5, 1.5),
+      new THREE.MeshLambertMaterial({ map: texBoite, transparent: true, opacity: 0.92 }));
+    mesh.position.set(bx.x, 1.15, bx.z);
+    scene.add(mesh);
+    bx.mesh = mesh;
+    return mesh;
+  });
+  bananeMeshes.forEach(m => scene.remove(m));
+  bananeMeshes = new Map();
+}
+
+// ---------- Sons (Web Audio, rétro) ----------
+let audioCtx = null, moteurOsc = null, moteurGain = null;
+function initAudio() {
+  if (audioCtx) { if (audioCtx.state === 'suspended') audioCtx.resume(); return; }
+  try {
+    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    moteurOsc = audioCtx.createOscillator();
+    moteurOsc.type = 'sawtooth';
+    const filtre = audioCtx.createBiquadFilter();
+    filtre.type = 'lowpass'; filtre.frequency.value = 650;
+    moteurGain = audioCtx.createGain();
+    moteurGain.gain.value = 0;
+    moteurOsc.connect(filtre); filtre.connect(moteurGain); moteurGain.connect(audioCtx.destination);
+    moteurOsc.start();
+  } catch (e) { audioCtx = null; }
+}
+function note(freq, duree, type, volume, delai) {
+  if (!audioCtx || !sonActif) return;
+  const t = audioCtx.currentTime + (delai || 0);
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = type || 'square';
+  osc.frequency.setValueAtTime(freq, t);
+  gain.gain.setValueAtTime(volume || 0.08, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + duree);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + duree + 0.02);
+}
+function glissementSon(depart, arrivee, duree, type, volume) {
+  if (!audioCtx || !sonActif) return;
+  const t = audioCtx.currentTime;
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = type || 'square';
+  osc.frequency.setValueAtTime(depart, t);
+  osc.frequency.exponentialRampToValueAtTime(arrivee, t + duree);
+  gain.gain.setValueAtTime(volume || 0.09, t);
+  gain.gain.exponentialRampToValueAtTime(0.001, t + duree);
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start(t); osc.stop(t + duree + 0.02);
+}
+function sonCompte(go) { note(go ? 880 : 440, go ? 0.5 : 0.22, 'square', 0.1); }
+function sonObjet() { note(880, 0.1, 'square', 0.07); note(1318, 0.16, 'square', 0.07, 0.09); }
+function sonPose() { note(520, 0.1, 'triangle', 0.08); }
+function sonBoost() { glissementSon(300, 1400, 0.45, 'sawtooth', 0.06); }
+function sonEtoile() { [1046, 1318, 1568, 2093].forEach((f, i) => note(f, 0.16, 'square', 0.06, i * 0.09)); }
+function sonGlissade() { glissementSon(900, 180, 0.55, 'square', 0.09); }
+function sonChoc() { note(90, 0.16, 'triangle', 0.14); }
+function sonTour() { note(784, 0.12, 'square', 0.07); note(1046, 0.2, 'square', 0.07, 0.11); }
+function sonArrivee() { [523, 659, 784, 1046, 784, 1046].forEach((f, i) => note(f, 0.24, 'square', 0.08, i * 0.16)); }
+function majMoteur() {
+  if (!audioCtx || !moteurOsc) return;
+  const j = karts[0];
+  const actif = sonActif && (etat === 'course' || etat === 'compte' || etat === 'fini');
+  const cible = actif ? 0.028 : 0;
+  moteurGain.gain.setTargetAtTime(cible, audioCtx.currentTime, 0.1);
+  const freq = 55 + Math.abs(j ? j.vitesse : 0) * 4.2 + (j && j.boost > 0 ? 45 : 0);
+  moteurOsc.frequency.setTargetAtTime(freq, audioCtx.currentTime, 0.06);
+}
+function vibrer(ms) { if (navigator.vibrate) { try { navigator.vibrate(ms); } catch (e) {} } }
+
+// ---------- Entrées ----------
+function brancherBouton(id, surAppui, surRelache) {
+  const el = document.getElementById(id);
+  const pointeurs = new Set();
+  const appui = e => {
+    e.preventDefault();
+    initAudio();
+    pointeurs.add(e.pointerId);
+    el.classList.add('actif');
+    try { el.setPointerCapture(e.pointerId); } catch (err) {}
+    surAppui();
+  };
+  const relache = e => {
+    pointeurs.delete(e.pointerId);
+    if (pointeurs.size === 0) { el.classList.remove('actif'); if (surRelache) surRelache(); }
+  };
+  el.addEventListener('pointerdown', appui);
+  el.addEventListener('pointerup', relache);
+  el.addEventListener('pointercancel', relache);
+  el.addEventListener('contextmenu', e => e.preventDefault());
+}
+brancherBouton('btn-gauche', () => entree.gauche = true, () => entree.gauche = false);
+brancherBouton('btn-droite', () => entree.droite = true, () => entree.droite = false);
+brancherBouton('btn-gaz', () => entree.gaz = true, () => entree.gaz = false);
+brancherBouton('btn-frein', () => entree.frein = true, () => entree.frein = false);
+brancherBouton('btn-objet', () => { objetDemande = true; });
+
+const touches = {};
+addEventListener('keydown', e => {
+  if (e.repeat) return;
+  touches[e.code] = true;
+  initAudio();
+  if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(e.code)) e.preventDefault();
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') entree.gauche = true;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') entree.droite = true;
+  if (e.code === 'ArrowUp' || e.code === 'KeyW') entree.gaz = true;
+  if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') entree.frein = true;
+  if (e.code === 'Space' || e.code === 'KeyE') objetDemande = true;
+  if (e.code === 'KeyR') recentrerJoueur();
+  if (e.code === 'KeyP' || e.code === 'Escape') basculerPause();
+  if (e.code === 'Enter' && etat === 'menu') demarrerCourse();
+});
+addEventListener('keyup', e => {
+  touches[e.code] = false;
+  if (e.code === 'ArrowLeft' || e.code === 'KeyA') entree.gauche = false;
+  if (e.code === 'ArrowRight' || e.code === 'KeyD') entree.droite = false;
+  if (e.code === 'ArrowUp' || e.code === 'KeyW') entree.gaz = false;
+  if (e.code === 'ArrowDown' || e.code === 'KeyS' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') entree.frein = false;
+});
+let manetteObjetPrecedent = false;
+function lireManette() {
+  if (!navigator.getGamepads) return null;
+  const pads = navigator.getGamepads();
+  for (const pad of pads) {
+    if (!pad || !pad.connected) continue;
+    const axe = pad.axes[0] || 0;
+    const direction = Math.abs(axe) > 0.14 ? axe : ((pad.buttons[15] && pad.buttons[15].pressed ? 1 : 0) - (pad.buttons[14] && pad.buttons[14].pressed ? 1 : 0));
+    const objet = !!(pad.buttons[0] && pad.buttons[0].pressed);
+    const objetNouveau = objet && !manetteObjetPrecedent;
+    manetteObjetPrecedent = objet;
+    return {
+      direction,
+      gaz: !!(pad.buttons[7] && pad.buttons[7].pressed),
+      frein: !!((pad.buttons[6] && pad.buttons[6].pressed) || (pad.buttons[1] && pad.buttons[1].pressed)),
+      objet: objetNouveau
+    };
+  }
+  return null;
+}
+function recentrerJoueur() {
+  if (etat !== 'course') return;
+  const j = karts[0];
+  const p = pointPiste(j.progression, 0);
+  j.x = p.x; j.z = p.z; j.cap = Math.atan2(p.tx, p.tz);
+  j.vx = 0; j.vz = 0; j.vitesse = 0; j.glissade = 0; j.derapage = 0; j.chargeDerapage = 0;
+  j.indice = p.indice; j.sPrecedent = ((j.progression % LONGUEUR) + LONGUEUR) % LONGUEUR;
+  capCamera = j.cap;
+  camPos.set(j.x - Math.sin(j.cap) * 11, 4.8, j.z - Math.cos(j.cap) * 11);
+  localiser(j);
+}
+// protection contre le geste retour Android (atténuation, le plein écran reste le vrai rempart)
+history.pushState(null, '', location.href);
+addEventListener('popstate', () => history.pushState(null, '', location.href));
+document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+
+// ---------- Affichage / HUD ----------
+const el = id => document.getElementById(id);
+function formaterTemps(t) {
+  if (!isFinite(t) || t < 0) return '—';
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return m + ':' + (s < 10 ? '0' : '') + s.toFixed(1);
+}
+function ordinal(n) { return n === 1 ? '1<sup>er</sup>' : n + '<small>e</small>'; }
+let minuteurCentre = null, minuteurBanniere = null;
+function afficherCentre(texte, duree) {
+  const m = el('message-centre');
+  m.textContent = texte;
+  m.style.display = 'block';
+  clearTimeout(minuteurCentre);
+  if (duree) minuteurCentre = setTimeout(() => m.style.display = 'none', duree);
+}
+function cacherCentre() { el('message-centre').style.display = 'none'; }
+function afficherBanniere(texte) {
+  const b = el('banniere');
+  b.textContent = texte;
+  b.style.display = 'block';
+  clearTimeout(minuteurBanniere);
+  minuteurBanniere = setTimeout(() => b.style.display = 'none', 2200);
+}
+function majBoutonObjet() {
+  const j = karts[0];
+  const btn = el('btn-objet');
+  if (j && j.objet) {
+    btn.innerHTML = OBJETS[j.objet].emoji + '<small>' + OBJETS[j.objet].nom.toUpperCase() + '</small>';
+    btn.classList.add('pret');
+  } else {
+    btn.innerHTML = '🎁<small>OBJET</small>';
+    btn.classList.remove('pret');
+  }
+}
+// mini-carte
+const miniCtx = el('minimap').getContext('2d');
+let miniBornes = null;
+(function bornesMini() {
+  let minX = 1e9, maxX = -1e9, minZ = 1e9, maxZ = -1e9;
+  piste.forEach(p => {
+    minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
+    minZ = Math.min(minZ, p.z); maxZ = Math.max(maxZ, p.z);
+  });
+  miniBornes = { minX, maxX, minZ, maxZ };
+})();
+function dessinerMinimap() {
+  const g = miniCtx, W = 208, H = 208, marge = 14;
+  const b = miniBornes;
+  const echelle = Math.min((W - marge * 2) / (b.maxX - b.minX), (H - marge * 2) / (b.maxZ - b.minZ));
+  const px = x => marge + (x - b.minX) * echelle;
+  const pz = z => marge + (z - b.minZ) * echelle;
+  g.clearRect(0, 0, W, H);
+  g.beginPath();
+  piste.forEach((p, i) => { if (i % 4) return; const X = px(p.x), Y = pz(p.z); i === 0 ? g.moveTo(X, Y) : g.lineTo(X, Y); });
+  g.closePath();
+  g.strokeStyle = 'rgba(255,255,255,.85)';
+  g.lineWidth = 7;
+  g.lineJoin = 'round';
+  g.stroke();
+  karts.forEach(k => {
+    g.beginPath();
+    g.arc(px(k.x), pz(k.z), k.estJoueur ? 8 : 6, 0, Math.PI * 2);
+    g.fillStyle = '#' + k.couleur.toString(16).padStart(6, '0');
+    g.fill();
+    g.strokeStyle = k.estJoueur ? '#ffd94d' : 'rgba(0,0,0,.55)';
+    g.lineWidth = k.estJoueur ? 3.5 : 2;
+    g.stroke();
+  });
+}
+function majHUD() {
+  const j = karts[0];
+  if (!j) return;
+  el('position').innerHTML = ordinal(j.position) + '<small> / 8</small>';
+  el('tour').textContent = 'Tour ' + j.tour + '/' + NB_TOURS;
+  el('chrono').textContent = formaterTemps(tempsCourse);
+  el('meilleur-tour').textContent = j.meilleurTour ? 'Meilleur tour : ' + formaterTemps(j.meilleurTour) : '';
+  el('vitesse').innerHTML = Math.round(Math.abs(j.vitesse) * 3.6) + ' <small>km/h</small>';
+  const p = piste[j.indice];
+  const mauvaisSens = etat === 'course' && j.vitesse > 6 &&
+    (Math.sin(j.cap) * p.tx + Math.cos(j.cap) * p.tz) < -0.35;
+  el('mauvais-sens').style.display = mauvaisSens ? 'block' : 'none';
+  dessinerMinimap();
+}
+
+// ---------- Caméra et synchronisation 3D ----------
+const camPos = new THREE.Vector3(0, 6, 14);
+let angleMenu = 0;
+// Cap de la caméra, découplé du cap du kart : pendant une glissade
+// (banane, étoile adverse), c'est le kart qui pivote sur lui-même, la
+// caméra reste ancrée sur la direction de course d'avant le spin, puis
+// se réaligne en douceur quand le kart repart. Sans ça, la caméra
+// faisait le 360 avec le kart.
+let capCamera = 0;
+function synchroniser3D(dt, temps) {
+  karts.forEach((k, i) => {
+    const mesh = kartMeshes[i];
+    if (!mesh) return;
+    mesh.position.set(k.x, 0, k.z);
+    mesh.rotation.y = k.cap;
+    mesh.rotation.z = -k.direction * Math.min(1, Math.abs(k.vitesse) / VITESSE_MAX) * 0.14;
+    const u = mesh.userData;
+    u.rotationRoues += k.vitesse * dt / 0.42;
+    u.roues.forEach((roue, idx) => {
+      roue.rotation.x = u.rotationRoues;
+      if (idx < 2) roue.rotation.y = k.direction * 0.42;
+    });
+    u.flamme.visible = k.boost > 0;
+    if (u.flamme.visible) {
+      const s = 0.85 + Math.random() * 0.45;
+      u.flamme.scale.set(s, s, 1);
+      u.flamme.material.color.setHex(k.etoile > 0 ? 0xffd94d : 0x3fa9ff);
+    }
+    u.anneau.visible = k.etoile > 0;
+    if (u.anneau.visible) {
+      u.anneau.rotation.z = temps * 6;
+      u.matCarrosserie.color.setHSL((temps * 1.6 + i * 0.13) % 1, 0.85, 0.58);
+    } else if (u.matCarrosserie.color.getHex() !== u.couleurBase) {
+      u.matCarrosserie.color.setHex(u.couleurBase);
+    }
+  });
+  boites.forEach((bx, i) => {
+    const mesh = boiteMeshes[i];
+    if (!mesh) return;
+    mesh.visible = bx.actif;
+    if (bx.actif) {
+      mesh.rotation.y = temps * 2.2 + i;
+      mesh.rotation.x = Math.sin(temps * 1.7 + i) * 0.35;
+      mesh.position.y = 1.15 + Math.sin(temps * 2.6 + i * 1.3) * 0.22;
+    }
+  });
+  bananes.forEach(bn => {
+    if (!bananeMeshes.has(bn)) {
+      const mesh = construireBananeMesh();
+      mesh.position.set(bn.x, 0, bn.z);
+      scene.add(mesh);
+      bananeMeshes.set(bn, mesh);
+      bn.mesh = mesh;
+    }
+  });
+
+  const j = karts[0];
+  if (etat === 'menu') {
+    angleMenu += dt * 0.16;
+    const centre = pointPiste(-16, 0);
+    camera.position.set(centre.x + Math.sin(angleMenu) * 21, 8.5, centre.z + Math.cos(angleMenu) * 21);
+    camera.lookAt(centre.x, 1.2, centre.z);
+    if (camera.fov !== 62) { camera.fov = 62; camera.updateProjectionMatrix(); }
+    return;
+  }
+  if (j.glissade <= 0 && dt > 0) {
+    let diffCap = j.cap - capCamera;
+    while (diffCap > Math.PI) diffCap -= Math.PI * 2;
+    while (diffCap < -Math.PI) diffCap += Math.PI * 2;
+    // suivi vif en virage normal, mais vitesse angulaire plafonnée :
+    // après un spin, le réalignement (~27°) se fait en douceur, sans saut
+    const pasCam = diffCap * (1 - Math.exp(-8 * dt));
+    capCamera += Math.max(-2.6 * dt, Math.min(2.6 * dt, pasCam));
+  }
+  const fx = Math.sin(capCamera), fz = Math.cos(capCamera);
+  const recul = 10.5 + Math.abs(j.vitesse) * 0.045;
+  const cibleX = j.x - fx * recul, cibleZ = j.z - fz * recul;
+  const douceur = 1 - Math.exp(-5.2 * dt);
+  camPos.x += (cibleX - camPos.x) * douceur;
+  camPos.z += (cibleZ - camPos.z) * douceur;
+  camPos.y += ((4.6 + Math.abs(j.vitesse) * 0.012) - camPos.y) * douceur;
+  camera.position.copy(camPos);
+  camera.lookAt(j.x + fx * 9, 1.4, j.z + fz * 9);
+  const fovCible = j.boost > 0 ? 78 : 68;
+  if (Math.abs(camera.fov - fovCible) > 0.1) {
+    camera.fov += (fovCible - camera.fov) * Math.min(1, dt * 5);
+    camera.updateProjectionMatrix();
+  }
+}
+
+// ---------- Déroulement ----------
+function demarrerCourse() {
+  initAudio();
+  reinitialiser();
+  el('overlay-menu').classList.remove('visible');
+  el('overlay-resultats').classList.remove('visible');
+  el('overlay-pause').classList.remove('visible');
+  etat = 'compte';
+  compteRebours = 3.6;
+  dernierCompte = 4;
+  cacherCentre();
+  majBoutonObjet();
+  const j = karts[0];
+  capCamera = j.cap;
+  camPos.set(j.x - Math.sin(j.cap) * 11, 4.8, j.z - Math.cos(j.cap) * 11);
+}
+function retourMenu() {
+  reinitialiser();
+  etat = 'menu';
+  el('overlay-resultats').classList.remove('visible');
+  el('overlay-pause').classList.remove('visible');
+  el('overlay-menu').classList.add('visible');
+  majRecordMenu();
+  cacherCentre();
+}
+function afficherResultats() {
+  etat = 'resultats';
+  const tri = majPositions();
+  const j = karts[0];
+  el('resultats-titre').textContent = j.position === 1 ? '🏆 Victoire !' : '🏁 Résultats';
+  el('resultats-sous').textContent = 'Tu termines ' + (j.position === 1 ? '1er' : j.position + 'e') + ' sur 8 — temps : ' + formaterTemps(j.tempsFinal);
+  const lignes = tri.map(k => {
+    const temps = k.fini ? formaterTemps(k.tempsFinal)
+      : '+' + Math.max(0, Math.round(NB_TOURS * LONGUEUR - k.progression)) + ' m';
+    return '<tr class="' + (k.estJoueur ? 'moi' : '') + '"><td class="pos">' + k.position + '</td>' +
+      '<td><span class="pastille" style="background:#' + k.couleur.toString(16).padStart(6, '0') + '"></span>' + k.nom + '</td>' +
+      '<td class="temps">' + temps + '</td></tr>';
+  }).join('');
+  el('classement').innerHTML = lignes;
+  let texteRecord = '';
+  if (!meilleurTemps || j.tempsFinal < meilleurTemps) {
+    meilleurTemps = j.tempsFinal;
+    localStorage.setItem('kart3d_record', String(meilleurTemps));
+    texteRecord = '⭐ Nouveau record personnel !';
+  } else {
+    texteRecord = 'Record personnel : ' + formaterTemps(meilleurTemps);
+  }
+  el('record-resultats').textContent = texteRecord;
+  el('overlay-resultats').classList.add('visible');
+}
+function majRecordMenu() {
+  el('record-menu').textContent = meilleurTemps ? '⭐ Ton record : ' + formaterTemps(meilleurTemps) : '';
+}
+let enPause = false;
+function basculerPause() {
+  if (etat !== 'course' && etat !== 'compte') return;
+  enPause = !enPause;
+  el('overlay-pause').classList.toggle('visible', enPause);
+}
+
+// ---------- Interface ----------
+el('btn-depart').addEventListener('click', demarrerCourse);
+el('btn-rejouer').addEventListener('click', demarrerCourse);
+el('btn-retour-menu').addEventListener('click', retourMenu);
+el('btn-reprendre').addEventListener('click', basculerPause);
+el('btn-recommencer').addEventListener('click', () => { enPause = false; demarrerCourse(); });
+el('btn-aide').addEventListener('click', () => el('overlay-aide').classList.add('visible'));
+el('btn-fermer-aide').addEventListener('click', () => el('overlay-aide').classList.remove('visible'));
+el('btn-recentrer').addEventListener('click', () => { recentrerJoueur(); el('overlay-aide').classList.remove('visible'); });
+function majGazAuto() {
+  document.body.classList.toggle('manuel', !gazAuto);
+  el('btn-gaz-auto').textContent = gazAuto ? 'Activée' : 'Désactivée (bouton GAZ)';
+}
+el('btn-gaz-auto').addEventListener('click', () => {
+  gazAuto = !gazAuto;
+  localStorage.setItem('kart3d_gaz_auto', gazAuto ? '1' : '0');
+  majGazAuto();
+});
+function majSon() { el('btn-son').textContent = sonActif ? '🔊' : '🔇'; }
+el('btn-son').addEventListener('click', () => {
+  sonActif = !sonActif;
+  localStorage.setItem('kart3d_son', sonActif ? '1' : '0');
+  majSon();
+});
+el('btn-plein-ecran').addEventListener('click', () => {
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen().catch(() => {});
+});
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  rendu.setSize(innerWidth, innerHeight);
+});
+
+// ---------- Boucle principale (delta-temps, 120 Hz) ----------
+let dernierTemps = performance.now();
+function boucle(maintenant) {
+  requestAnimationFrame(boucle);
+  let dt = (maintenant - dernierTemps) / 1000;
+  dernierTemps = maintenant;
+  if (dt > 0.05) dt = 0.05;
+  if (!modeTest && !enPause) {
+    // sous-pas fixes pour une physique stable quelle que soit la fréquence
+    let reste = dt;
+    while (reste > 0) {
+      const pas = Math.min(reste, 1 / 60);
+      mettreAJour(pas);
+      reste -= pas;
+    }
+  }
+  synchroniser3D(modeTest ? 0 : dt, maintenant / 1000);
+  majHUD();
+  majMoteur();
+  rendu.render(scene, camera);
+}
+
+// ---------- Initialisation ----------
+reinitialiser();
+majGazAuto();
+majSon();
+majRecordMenu();
+majBoutonObjet();
+if (new URLSearchParams(location.search).has('demo')) {
+  piloteAuto = true;
+  demarrerCourse();
+}
+requestAnimationFrame(boucle);
+
+// ---------- Crochets de test automatisé (sans effet en jeu normal) ----------
+window.__kart = {
+  etat: () => ({
+    etat, tempsCourse, longueur: LONGUEUR,
+    joueur: { progression: karts[0].progression, position: karts[0].position, tour: karts[0].tour,
+      vitesse: karts[0].vitesse, objet: karts[0].objet, horsPiste: karts[0].horsPiste,
+      lateral: karts[0].lateral, fini: karts[0].fini, tempsFinal: karts[0].tempsFinal },
+    karts: karts.map(k => ({ nom: k.nom, progression: k.progression, position: k.position,
+      tour: k.tour, fini: k.fini, tempsFinal: k.tempsFinal, objet: k.objet, glissade: k.glissade })),
+    bananes: bananes.length,
+    boitesActives: boites.filter(b => b.actif).length
+  }),
+  demarrer: () => demarrerCourse(),
+  modeTest: v => { modeTest = !!v; },
+  piloteAuto: v => { piloteAuto = !!v; },
+  avancer: (secondes, pas) => {
+    const dt = pas || 1 / 60;
+    for (let t = 0; t < secondes; t += dt) mettreAJour(dt);
+    synchroniser3D(0, performance.now() / 1000);
+    majHUD();
+  },
+  donnerObjet: type => { karts[0].objet = type; majBoutonObjet(); },
+  utiliserObjet: () => utiliserObjet(karts[0]),
+  placerJoueur: (progression, lateral, vitesse) => {
+    const j = karts[0];
+    const p = pointPiste(progression, lateral || 0);
+    j.x = p.x; j.z = p.z; j.cap = Math.atan2(p.tx, p.tz);
+    j.vx = p.tx * (vitesse || 0); j.vz = p.tz * (vitesse || 0);
+    j.vitesse = vitesse || 0;
+    j.progression = progression;
+    j.indice = p.indice;
+    j.sPrecedent = ((progression % LONGUEUR) + LONGUEUR) % LONGUEUR;
+    j.glissade = 0; j.boost = 0; j.etoile = 0;
+    capCamera = j.cap;
+    camPos.set(j.x - Math.sin(j.cap) * 11, 4.8, j.z - Math.cos(j.cap) * 11);
+    localiser(j);
+    j.progression = progression;
+  },
+  entree: (nom, valeur) => { entree[nom] = !!valeur; },
+  recentrer: () => recentrerJoueur(),
+  capCamera: () => capCamera,
+  decor: () => decorPositions
+};
+</script>
+</body>
+</html>
