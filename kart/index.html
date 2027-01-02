@@ -319,7 +319,8 @@ function nouveauKart(i) {
     derapage: 0, chargeDerapage: 0, horsPiste: false,
     habilete: i === 0 ? 1 : 0.90 + Math.random() * 0.09,
     voie: (Math.random() * 2 - 1) * 3.4, phase: Math.random() * 10,
-    delaiObjet: 0, tempsTourDebut: 0, meilleurTour: 0, dernierTourVu: 1
+    delaiObjet: 0, tempsTourDebut: 0, meilleurTour: 0, dernierTourVu: 1,
+    tempsBlocage: 0, progBlocage: 0, recuperation: 0, pivotActif: false, sensPivot: 1
   };
 }
 let karts = [];
@@ -344,6 +345,7 @@ function placerGrille() {
     k.objet = null; k.boost = 0; k.etoile = 0; k.glissade = 0;
     k.derapage = 0; k.chargeDerapage = 0; k.horsPiste = false;
     k.delaiObjet = 0; k.tempsTourDebut = 0; k.meilleurTour = 0; k.dernierTourVu = 1;
+    k.tempsBlocage = 0; k.progBlocage = s; k.recuperation = 0; k.pivotActif = false;
   });
 }
 function placerBoites() {
@@ -457,6 +459,28 @@ function entreeIA(k, dt) {
   let diff = angleCible - k.cap;
   while (diff > Math.PI) diff -= Math.PI * 2;
   while (diff < -Math.PI) diff += Math.PI * 2;
+  // anti-blocage : si la progression stagne (nez dans la barrière après une
+  // glissade, par exemple), reculer brièvement en braquant pour se dégager
+  if (k.recuperation > 0) {
+    k.recuperation -= dt;
+    return { direction: -Math.sign(diff || 1), gaz: false, frein: true, derape: false, vMax: VITESSE_MAX };
+  }
+  // mauvais sens (après une glissade) : ralentir et pivoter vers la cible
+  // plutôt que foncer à contresens en tournant en rond
+  const tangente = piste[k.indice];
+  const sensCircuit = Math.sin(k.cap) * tangente.tx + Math.cos(k.cap) * tangente.tz;
+  if (sensCircuit < -0.45 && tempsCourse > 5 && !k.fini) {
+    // sens de pivot figé : près de 180°, le signe de diff bascule sans arrêt
+    if (!k.pivotActif) { k.pivotActif = true; k.sensPivot = diff >= 0 ? 1 : -1; }
+    k.tempsBlocage = 0; k.progBlocage = k.progression;
+    return { direction: k.sensPivot, gaz: false, frein: k.vitesse > 3, derape: false, vMax: VITESSE_MAX };
+  }
+  if (sensCircuit > 0) k.pivotActif = false;
+  k.tempsBlocage += dt;
+  if (k.progression - k.progBlocage > 2) { k.progBlocage = k.progression; k.tempsBlocage = 0; }
+  else if (k.tempsBlocage > 1.5 && tempsCourse > 5 && !k.fini) {
+    k.recuperation = 0.9; k.tempsBlocage = 0; k.progBlocage = k.progression;
+  }
   // vitesse visée selon la courbure devant
   const devant = piste[(k.indice + 42) % N_ECH];
   const vMaxIA = VITESSE_MAX * k.habilete * facteurRattrapage(k);
@@ -477,7 +501,7 @@ function entreeIA(k, dt) {
       }
     }
   }
-  return { direction: Math.max(-1, Math.min(1, diff * 2.1)), gaz: true, frein, derape, vMax: vMaxIA };
+  return { direction: Math.max(-1, Math.min(1, diff * 1.5)), gaz: true, frein, derape, vMax: vMaxIA };
 }
 function facteurRattrapage(k) {
   if (k.estJoueur) return 1;
@@ -500,9 +524,10 @@ function avancerKart(k, cmd, dt) {
     return;
   }
 
-  // direction lissée
+  // direction lissée : réponse quasi immédiate pour le joueur (plein
+  // braquage en ~70 ms), un peu plus douce pour les IA (anti-oscillation)
   const cibleDir = cmd.direction;
-  const pasDir = 7 * dt;
+  const pasDir = (k.estJoueur ? 15 : 8) * dt;
   k.direction += Math.max(-pasDir, Math.min(pasDir, cibleDir - k.direction));
 
   // dérapage : frein tenu en tournant à bonne vitesse
@@ -519,9 +544,15 @@ function avancerKart(k, cmd, dt) {
   }
   const enDerapage = k.derapage !== 0;
 
-  const facteurVitesse = Math.min(1, Math.abs(k.vitesse) / 13) *
-    (1 - 0.32 * Math.min(1, Math.abs(k.vitesse) / VITESSE_MAX));
-  let tauxVirage = 1.95 * facteurVitesse * (enDerapage ? 1.5 : 1);
+  // taux de lacet franc, modulé par la vitesse : monte vite dès que le
+  // kart roule, plafonne en douceur à pleine vitesse pour rester stable
+  // en ligne droite (~123°/s mesurés à pleine vitesse, rayon ~15 m)
+  const vAbs = Math.abs(k.vitesse);
+  const facteurVitesse = (vAbs / (vAbs + 7)) *
+    (1 - 0.15 * Math.min(1, vAbs / VITESSE_MAX));
+  // les IA tournent un peu moins fort que le joueur : même physique,
+  // mais sans oscillation autour de leur trajectoire cible
+  let tauxVirage = 3.1 * facteurVitesse * (enDerapage ? 1.45 : 1) * (k.estJoueur ? 1 : 0.85);
   k.cap += k.direction * tauxVirage * dt * (k.vitesse < -0.5 ? -1 : 1);
 
   // décomposition de la vitesse : avant / latérale (adhérence)
@@ -619,7 +650,10 @@ function mettreAJour(dt) {
     if (joueur.objet && Math.random() < dt * 0.5) utiliserObjet(joueur);
   } else {
     const manette = lireManette();
-    const dir = (entree.droite ? 1 : 0) - (entree.gauche ? 1 : 0) + (manette ? manette.direction : 0);
+    // Convention du cap : avant = (sin cap, cos cap), donc cap qui augmente
+    // = virage à GAUCHE à l'écran. L'entrée « droite » (bouton ▶, flèche
+    // droite, manche vers la droite = +1) doit donc valoir -1 ici.
+    const dir = (entree.gauche ? 1 : 0) - (entree.droite ? 1 : 0) - (manette ? manette.direction : 0);
     cmdJoueur = {
       direction: Math.max(-1, Math.min(1, dir)),
       gaz: gazAuto || entree.gaz || (manette && manette.gaz),
