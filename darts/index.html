@@ -1,0 +1,1365 @@
+<!DOCTYPE html>
+<html lang="fr-CA">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#1c130c">
+<title>Darts 3D — 501</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; overflow: hidden; overscroll-behavior: none; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    background: #1c130c; color: #f3e7cf;
+    touch-action: none; user-select: none; -webkit-user-select: none;
+  }
+  #scene { position: fixed; inset: 0; }
+  #scene canvas { display: block; }
+  header {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 5;
+    display: flex; align-items: center; gap: 6px;
+    padding: calc(6px + env(safe-area-inset-top)) 10px 6px;
+    pointer-events: none;
+  }
+  header h1 { font-size: 17px; font-weight: 700; letter-spacing: .02em; text-shadow: 0 1px 6px rgba(0,0,0,.85); flex: 1; white-space: nowrap; overflow: hidden; }
+  .icon-btn {
+    pointer-events: auto; width: 44px; height: 44px; flex: 0 0 44px;
+    border-radius: 50%; border: 1px solid rgba(243,231,207,.35);
+    background: rgba(28,19,12,.55); color: #f3e7cf; font-size: 19px;
+    display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .icon-btn:active { background: rgba(243,231,207,.25); }
+  #hud {
+    position: fixed; top: calc(56px + env(safe-area-inset-top)); left: 0; right: 0; z-index: 4;
+    display: flex; align-items: flex-start; gap: 10px; padding: 0 12px;
+    pointer-events: none; text-shadow: 0 1px 6px rgba(0,0,0,.9);
+  }
+  #reste-boite { background: rgba(28,19,12,.55); border: 1px solid rgba(243,231,207,.25); border-radius: 12px; padding: 6px 12px 7px; }
+  #reste-label { font-size: 11px; letter-spacing: .14em; opacity: .85; }
+  #reste { font-size: 29px; font-weight: 800; line-height: 1.05; }
+  #sortie { font-size: 12.5px; color: #ffd94d; min-height: 15px; }
+  #manche-boite { margin-left: auto; text-align: right; background: rgba(28,19,12,.55); border: 1px solid rgba(243,231,207,.25); border-radius: 12px; padding: 6px 12px 7px; }
+  #manche-label { font-size: 11px; letter-spacing: .14em; opacity: .85; }
+  #lancers { display: flex; gap: 6px; justify-content: flex-end; margin: 3px 0 2px; }
+  .lancer {
+    min-width: 38px; text-align: center; padding: 3px 5px; border-radius: 8px;
+    border: 1px solid rgba(243,231,207,.3); font-size: 15px; font-weight: 700;
+    background: rgba(243,231,207,.07);
+  }
+  .lancer.vide { opacity: .45; font-weight: 400; }
+  .lancer.bust { border-color: #e05555; color: #ff9a9a; }
+  #total-manche { font-size: 13px; opacity: .92; }
+  #repere-doigt {
+    position: fixed; left: 0; top: 0; width: 58px; height: 58px;
+    margin: -29px 0 0 -29px; border: 2px solid rgba(255,217,77,.55);
+    border-radius: 50%; pointer-events: none; z-index: 3; display: none;
+    box-shadow: 0 0 0 1px rgba(0,0,0,.35) inset;
+  }
+  #repere-doigt.annulation { border-color: rgba(255,166,77,.95); border-style: dashed; }
+  #hint {
+    position: fixed; left: 50%; bottom: calc(64px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+    z-index: 4; max-width: 94vw; text-align: center; pointer-events: none;
+    background: rgba(28,19,12,.62); border: 1px solid rgba(243,231,207,.25);
+    border-radius: 999px; padding: 7px 14px; font-size: 13.5px; line-height: 1.35;
+    transition: opacity .5s; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  #hint.cache { opacity: 0; }
+  #barre-bas {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
+    display: flex; align-items: center; gap: 8px;
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+    background: linear-gradient(transparent, rgba(16,10,5,.8) 40%);
+    pointer-events: none;
+  }
+  #flechettes-compte { font-size: 13px; opacity: .92; text-shadow: 0 1px 5px rgba(0,0,0,.9); flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .btn {
+    pointer-events: auto; min-height: 46px; padding: 0 16px; border-radius: 12px;
+    border: 1px solid rgba(243,231,207,.35); background: rgba(28,19,12,.62);
+    color: #f3e7cf; font-size: 15px; font-weight: 600; cursor: pointer;
+  }
+  .btn:active { background: rgba(243,231,207,.25); }
+  .btn.principal { background: #c0272d; border-color: #c0272d; color: #fff5e6; }
+  #btn-apercu { padding: 0 13px; white-space: nowrap; }
+  #btn-apercu.actif { background: #57e6ff; border-color: #57e6ff; color: #10222a; }
+  #apercu-label {
+    position: fixed; left: 50%; bottom: calc(64px + env(safe-area-inset-bottom));
+    transform: translateX(-50%); z-index: 6; display: none;
+    max-width: 94vw; text-align: center; pointer-events: none;
+    background: rgba(8,28,36,.78); border: 1px solid rgba(87,230,255,.75);
+    border-radius: 999px; padding: 7px 14px; font-size: 14px; font-weight: 700;
+    line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    text-shadow: 0 1px 5px rgba(0,0,0,.9);
+  }
+  #apercu-label.annulation { border-color: rgba(255,166,77,.85); background: rgba(42,24,8,.8); }
+  #toast {
+    position: fixed; left: 50%; bottom: calc(98px + env(safe-area-inset-bottom));
+    transform: translateX(-50%) scale(.92);
+    z-index: 6; text-align: center; pointer-events: none; opacity: 0;
+    max-width: 94vw; padding: 10px 22px 12px; border-radius: 18px;
+    background: rgba(16,10,5,.72); border: 1px solid rgba(255,217,77,.45);
+    transition: opacity .22s, transform .22s;
+    text-shadow: 0 2px 14px rgba(0,0,0,.95);
+  }
+  #toast.visible { opacity: 1; transform: translateX(-50%) scale(1); }
+  #toast .gros { font-size: 46px; font-weight: 800; line-height: 1; white-space: nowrap; }
+  #toast .detail { font-size: 17px; font-weight: 600; margin-top: 4px; }
+  #toast.bust .gros { color: #ff7b7b; }
+  #toast.bon .gros { color: #ffd94d; }
+  .panneau-fond {
+    position: fixed; inset: 0; z-index: 10; display: none;
+    align-items: center; justify-content: center; padding: 18px;
+    background: rgba(10,6,3,.66);
+  }
+  .panneau-fond.ouvert { display: flex; }
+  .panneau {
+    width: 100%; max-width: 420px; max-height: 86dvh; overflow-y: auto;
+    background: #2a1c11; border: 1px solid rgba(243,231,207,.3); border-radius: 18px;
+    padding: 22px 20px; box-shadow: 0 18px 50px rgba(0,0,0,.6);
+  }
+  .panneau h2 { font-size: 21px; margin-bottom: 12px; }
+  .panneau p { font-size: 15px; line-height: 1.55; margin-bottom: 10px; }
+  .panneau .btn { width: 100%; margin-top: 10px; }
+  #erreur {
+    position: fixed; inset: 0; z-index: 20; display: none; padding: 28px;
+    align-items: center; justify-content: center; text-align: center; font-size: 16px; line-height: 1.6;
+    background: #1c130c;
+  }
+</style>
+</head>
+<body>
+<div id="scene" aria-label="Zone de jeu 3D : lance la fléchette au doigt"></div>
+
+<header>
+  <h1>🎯 Darts 3D — 501</h1>
+  <button class="icon-btn" id="btn-plein-ecran" aria-label="Plein écran" title="Plein écran">⛶</button>
+  <button class="icon-btn" id="btn-son" aria-label="Son" title="Son">🔊</button>
+  <button class="icon-btn" id="btn-info" aria-label="Instructions" title="Instructions">ⓘ</button>
+</header>
+
+<div id="hud">
+  <div id="reste-boite">
+    <div id="reste-label">RESTE</div>
+    <div id="reste">501</div>
+    <div id="sortie"></div>
+  </div>
+  <div id="manche-boite">
+    <div id="manche-label">MANCHE</div>
+    <div id="lancers">
+      <span class="lancer vide">·</span><span class="lancer vide">·</span><span class="lancer vide">·</span>
+    </div>
+    <div id="total-manche">Total : 0</div>
+  </div>
+</div>
+
+<div id="repere-doigt"></div>
+<div id="apercu-label"></div>
+<div id="hint">Touche l’écran : la fléchette se place au-dessus de ton doigt. Glisse vers le haut pour lancer.</div>
+
+<div id="toast"><div class="gros"></div><div class="detail"></div></div>
+
+<div id="barre-bas">
+  <span id="flechettes-compte"></span>
+  <button class="btn" id="btn-apercu" aria-pressed="false" title="Activer le viseur stable à puissance maintenue">👁 Aperçu</button>
+  <button class="btn" id="btn-recommencer">Recommencer</button>
+</div>
+
+<div class="panneau-fond" id="panneau-info">
+  <div class="panneau">
+    <h2>Comment jouer</h2>
+    <p><strong>Le lancer sans aperçu :</strong> pose ton doigt sur l’écran, la fléchette se place juste au-dessus pour rester visible : la position de côté de ton doigt, c’est ta visée latérale. Glisse ensuite vers le haut, comme un vrai lancer. La vitesse du glisser donne la force et la hauteur : trop mou, la fléchette tombe sous la cible; trop fort, elle monte. Glisser en diagonale vise aussi à gauche ou à droite.</p>
+    <p>Après chaque lancer, la caméra zoome sur le point d’impact, marqué d’un anneau doré, avec le score affiché en gros, par exemple « T20 = 60 ».</p>
+    <p>Sans aperçu, le même geste donne le même résultat, à un léger tremblement de main près. Prends ton temps : le tremblement se calme quand tu vises tranquillement.</p>
+    <p><strong>Mode Aperçu :</strong> le bouton « 👁 Aperçu » en bas transforme le geste en viseur stable. Pose ton doigt assez bas : ce point est ton départ. Déplace-le de côté et en hauteur pour viser, puis glisse vers le haut pour charger la puissance selon la distance parcourue depuis le départ. La puissance reste maintenue tant que ton doigt tient, même immobile : le marqueur cyan, la trajectoire en pointillés et le score prévu restent donc stables pendant que tu vises. Relâche pour lancer exactement au marqueur montré; dans ce mode, le tremblement de main est neutralisé. Pour annuler sans utiliser de fléchette, ramène ton doigt près du point de départ ou glisse vers le bas jusqu’à l’indication « Annulation », puis relâche. Le choix du mode est mémorisé sur l’appareil.</p>
+    <p><strong>Le 501 :</strong> pars de 501 et descends à exactement 0, en 3 fléchettes par manche. Anneau extérieur = double, anneau du milieu = triple, bull = 25, centre = 50.</p>
+    <p>Si tu dépasses, si tu restes à 1, ou si tu arrives à 0 sans un double, c’est un <strong>bust</strong> : la manche est annulée et tu reviens au reste du début de la manche. La sortie doit se faire sur un double, le centre 50 compte comme un double.</p>
+    <p>Quand une sortie est possible, une suggestion s’affiche sous le reste.</p>
+    <button class="btn principal" id="btn-fermer-info">Compris</button>
+  </div>
+</div>
+
+<div class="panneau-fond" id="panneau-fin">
+  <div class="panneau">
+    <h2>🎯 Sortie réussie!</h2>
+    <p id="fin-texte"></p>
+    <button class="btn principal" id="btn-rejouer">Rejouer</button>
+  </div>
+</div>
+
+<div id="erreur"><div>Impossible de charger le moteur 3D (Three.js).<br>Vérifie ta connexion, puis recharge la page.</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+"use strict";
+
+/* LOGIQUE PURE DEBUT — aucune dépendance DOM ou Three.js, testée par script */
+
+// Ordre réglementaire des secteurs, dans le sens horaire à partir du haut (20).
+var SECTEURS = [20, 1, 18, 4, 13, 6, 10, 15, 2, 17, 3, 19, 7, 16, 8, 11, 14, 9, 12, 5];
+
+// Rayons en mètres, proportions réglementaires agrandies 1,5× pour le mobile.
+// Règlement : double ext. 170 mm, double int. 162, triple ext. 107,
+// triple int. 99, bull ext. Ø31,8, centre Ø12,7.
+var RAYONS = {
+  doubleExt: 0.255,
+  doubleInt: 0.243,
+  tripleExt: 0.1605,
+  tripleInt: 0.1485,
+  bullExt: 0.0477,
+  bullInt: 0.01905
+};
+var HAUTEUR_CENTRE = 1.73;   // hauteur réglementaire du centre
+var DEPART = { x: 0, y: 1.42, z: 2.25 }; // position de lancement (trajectoire)
+var GRAVITE = 9.81;
+// Plan de visée : la fléchette en main y suit le doigt à l'écran, assez loin
+// de la caméra pour rester visible. Le départ de trajectoire reste DEPART,
+// seul le x de visée le décale, donc la mécanique du lancer est inchangée.
+var PLAN_VISEE_Z = 1.55;
+var CAMERA_VISEE = { x: 0, y: 1.62, z: 2.9 };
+
+// Position monde, sur le plan de visée, du point de l'écran touché par le
+// doigt. Projetée à l'écran, elle retombe sur le doigt (à la légère
+// inclinaison de la caméra près), sans borne : la fléchette suit le doigt
+// partout. Seul le départ latéral du lancer est borné, comme avant.
+// Décalage visuel de la fléchette en main, en pixels écran vers le haut :
+// à la position exacte du doigt, le doigt la masque. Le point de visée
+// logique reste celui du doigt; seul le dessin est décalé.
+var DECALAGE_FLECHETTE_PX = 78;
+
+function positionViseeEcran(clientX, clientY, largeur, hauteur) {
+  var aspect = largeur / hauteur;
+  var fov = (aspect < 1 ? 42 : 46) * Math.PI / 180;
+  var tanV = Math.tan(fov / 2);
+  var dist = CAMERA_VISEE.z - PLAN_VISEE_Z;
+  var ndcX = 2 * clientX / largeur - 1;
+  var ndcY = 1 - 2 * clientY / hauteur;
+  var x = CAMERA_VISEE.x + ndcX * tanV * aspect * dist;
+  var y = CAMERA_VISEE.y + ndcY * tanV * dist;
+  return { x: x, y: y };
+}
+
+// Position monde où DESSINER la fléchette en main : même x que le doigt,
+// décalée vers le haut à l'écran, bornée pour rester dans le cadre quand
+// le doigt monte près du bord supérieur. N'entre jamais dans le calcul
+// du lancer (départ, vitesse, impact inchangés).
+function positionFlechetteViseeEcran(clientX, clientY, largeur, hauteur) {
+  var ecranY = Math.max(56, clientY - DECALAGE_FLECHETTE_PX);
+  var pos = positionViseeEcran(clientX, ecranY, largeur, hauteur);
+  return { x: pos.x, y: pos.y, ecranX: clientX, ecranY: ecranY };
+}
+
+// Score d'un impact, coordonnées en mètres relatives au centre de la cible.
+function scoreImpact(x, y) {
+  var r = Math.sqrt(x * x + y * y);
+  if (r > RAYONS.doubleExt) {
+    return { points: 0, label: "Manqué", type: "hors", estDouble: false, secteur: 0 };
+  }
+  if (r <= RAYONS.bullInt) {
+    return { points: 50, label: "Centre 50", type: "centre", estDouble: true, secteur: 0 };
+  }
+  if (r <= RAYONS.bullExt) {
+    return { points: 25, label: "Bull 25", type: "bull", estDouble: false, secteur: 0 };
+  }
+  // Angle horaire depuis le haut, chaque secteur couvre 18°, le 20 est centré en haut.
+  var angle = Math.atan2(x, y) * 180 / Math.PI;
+  if (angle < 0) angle += 360;
+  var secteur = SECTEURS[Math.floor((angle + 9) / 18) % 20];
+  if (r >= RAYONS.doubleInt) {
+    return { points: secteur * 2, label: "D" + secteur, type: "double", estDouble: true, secteur: secteur };
+  }
+  if (r >= RAYONS.tripleInt && r <= RAYONS.tripleExt) {
+    return { points: secteur * 3, label: "T" + secteur, type: "triple", estDouble: false, secteur: secteur };
+  }
+  return { points: secteur, label: "" + secteur, type: "simple", estDouble: false, secteur: secteur };
+}
+
+// État 501 : { reste, resteDebutManche, lancers: [résultats], totalManche, flechettes }
+function etatInitial501() {
+  return { reste: 501, resteDebutManche: 501, lancers: [], totalManche: 0, flechettes: 0 };
+}
+
+// Applique un lancer. Retourne { etat, evenement } où evenement vaut
+// "normal", "manche" (manche terminée), "bust" ou "gagne".
+function appliquerLancer(etat, resultat) {
+  var e = {
+    reste: etat.reste,
+    resteDebutManche: etat.resteDebutManche,
+    lancers: etat.lancers.concat([resultat]),
+    totalManche: etat.totalManche + resultat.points,
+    flechettes: etat.flechettes + 1
+  };
+  var nouveauReste = etat.reste - resultat.points;
+  if (nouveauReste < 0 || nouveauReste === 1 || (nouveauReste === 0 && !resultat.estDouble)) {
+    e.reste = etat.resteDebutManche; // manche annulée
+    return { etat: e, evenement: "bust" };
+  }
+  e.reste = nouveauReste;
+  if (nouveauReste === 0) return { etat: e, evenement: "gagne" };
+  if (e.lancers.length >= 3) return { etat: e, evenement: "manche" };
+  return { etat: e, evenement: "normal" };
+}
+
+// Prépare la manche suivante après "manche" ou "bust".
+function mancheSuivante(etat) {
+  return {
+    reste: etat.reste,
+    resteDebutManche: etat.reste,
+    lancers: [],
+    totalManche: 0,
+    flechettes: etat.flechettes
+  };
+}
+
+// Suggestion de sortie : liste de labels, ou null si impossible avec
+// le nombre de fléchettes restantes. La dernière doit être un double.
+function trouverSortie(reste, maxFlechettes) {
+  if (reste < 2 || reste > 170 || maxFlechettes < 1) return null;
+  var options = [];
+  var i, s;
+  for (i = 0; i < 20; i++) {
+    s = SECTEURS[i];
+    options.push({ points: s * 3, label: "T" + s, estDouble: false });
+  }
+  options.push({ points: 50, label: "Centre 50", estDouble: true });
+  options.push({ points: 25, label: "Bull 25", estDouble: false });
+  for (i = 0; i < 20; i++) {
+    s = SECTEURS[i];
+    options.push({ points: s, label: "" + s, estDouble: false });
+  }
+  for (i = 0; i < 20; i++) {
+    s = SECTEURS[i];
+    options.push({ points: s * 2, label: "D" + s, estDouble: true });
+  }
+  function chercher(cible, restantes, chemin) {
+    if (cible === 0) return chemin.length ? chemin : null;
+    if (restantes === 0 || cible < 2) return null;
+    for (var j = 0; j < options.length; j++) {
+      var o = options[j];
+      if (o.points > cible) continue;
+      var apres = cible - o.points;
+      if (apres === 1) continue;
+      if (apres === 0 && !o.estDouble) continue;
+      if (apres > 0 && restantes === 1) continue;
+      var suite = chercher(apres, restantes - 1, chemin.concat([o.label]));
+      if (suite) return suite;
+    }
+    return null;
+  }
+  // Cherche d'abord avec le moins de fléchettes possible.
+  for (var n = 1; n <= maxFlechettes; n++) {
+    var trouve = chercher(reste, n, []);
+    if (trouve) return trouve;
+  }
+  return null;
+}
+
+// Convertit le geste en vitesse initiale (m/s).
+// geste : { vxPx, vyPx (négatif vers le haut), largeur, hauteur, departXNorm (-0,5..0,5) }
+function vitesseDepuisGeste(geste) {
+  var vNorm = (-geste.vyPx) / geste.hauteur; // hauteurs d'écran par seconde
+  if (vNorm > 2.6) vNorm = 2.6;
+  return {
+    x: (geste.vxPx / geste.largeur) * 0.85 + geste.departXNorm * 0.35,
+    y: 0.75 + 1.3 * vNorm,
+    z: -(5.5 + 2.2 * vNorm),
+    vNorm: vNorm
+  };
+}
+
+// Trajectoire parabolique déterministe jusqu'au mur (z = 0,03) ou au plancher.
+function simulerTrajectoire(depart, vitesse) {
+  var dt = 1 / 480, t = 0;
+  var p = { x: depart.x, y: depart.y, z: depart.z };
+  var v = { x: vitesse.x, y: vitesse.y, z: vitesse.z };
+  while (t < 3) {
+    var avant = { x: p.x, y: p.y, z: p.z, t: t };
+    v.y -= GRAVITE * dt;
+    p.x += v.x * dt; p.y += v.y * dt; p.z += v.z * dt;
+    t += dt;
+    if (p.z <= 0.03) {
+      var f = (avant.z - 0.03) / (avant.z - p.z);
+      return {
+        type: "mur",
+        x: avant.x + (p.x - avant.x) * f,
+        y: avant.y + (p.y - avant.y) * f,
+        z: 0.03,
+        t: avant.t + dt * f
+      };
+    }
+    if (p.y <= 0.02) {
+      var g = (avant.y - 0.02) / (avant.y - p.y);
+      return {
+        type: "plancher",
+        x: avant.x + (p.x - avant.x) * g,
+        y: 0.02,
+        z: avant.z + (p.z - avant.z) * g,
+        t: avant.t + dt * g
+      };
+    }
+  }
+  return { type: "plancher", x: p.x, y: p.y, z: p.z, t: t };
+}
+
+// Geste calculé exactement comme au relâcher : vitesse sur les derniers
+// ~110 ms. points se termine par le point de relâcher, réel ou virtuel
+// (aperçu pendant que le doigt est encore posé).
+function gesteDepuisPoints(points, maintenant, largeur, hauteur, departX) {
+  var recents = points.filter(function (p) { return maintenant - p.t <= 110; });
+  if (recents.length < 2) recents = points.slice(-2);
+  var premier = recents[0], dernier = recents[recents.length - 1];
+  var dt = Math.max(16, dernier.t - premier.t) / 1000;
+  return {
+    vxPx: (dernier.x - premier.x) / dt,
+    vyPx: (dernier.y - premier.y) / dt,
+    largeur: largeur, hauteur: hauteur,
+    departXNorm: departX / largeur - 0.5
+  };
+}
+
+// Léger tremblement de main du lancer au flick, qui se calme avec le temps
+// de visée. Il n'est pas appliqué en mode Aperçu, où le viseur est stable.
+function appliquerTremblement(vitesse, viseeSecondes, tempsSecondes) {
+  var amplitude = 0.05 * Math.exp(-viseeSecondes / 1.6) + 0.008;
+  return {
+    x: vitesse.x + Math.sin(tempsSecondes * 7.3) * amplitude,
+    y: vitesse.y + Math.cos(tempsSecondes * 8.9) * amplitude * 0.8,
+    z: vitesse.z,
+    vNorm: vitesse.vNorm,
+    amplitude: amplitude
+  };
+}
+
+// Mode Aperçu : viseur stable à puissance maintenue. La puissance vient de
+// la distance glissée vers le haut depuis le point de départ, pas de la
+// vitesse du geste : doigt immobile, paramètres et marqueur immobiles.
+// Le tremblement de main est neutralisé dans ce mode, donc l'impact réel
+// au relâcher est exactement celui du marqueur montré.
+var APERCU_SEUIL_ANNULATION_PX = 24;
+var APERCU_COURSE_PUISSANCE = 0.38; // fraction de hauteur d'écran pour 100 %
+
+function calculerApercuMaintenu(departGeste, point, largeur, hauteur, viseX, viseY) {
+  var deplacementHautPx = departGeste.y - point.y;
+  var annule = deplacementHautPx <= APERCU_SEUIL_ANNULATION_PX;
+  var charge = (deplacementHautPx - APERCU_SEUIL_ANNULATION_PX) /
+    (hauteur * APERCU_COURSE_PUISSANCE);
+  charge = Math.max(0, Math.min(1, charge));
+  var vNorm = 0.68 + 1.72 * charge;
+  var vitesse = {
+    // Visée latérale selon la position actuelle du doigt, sans vitesse
+    // diagonale : déplacer le doigt de côté déplace le marqueur de côté.
+    x: (point.x / largeur - 0.5) * 0.35,
+    y: 0.75 + 1.3 * vNorm,
+    z: -(5.5 + 2.2 * vNorm),
+    vNorm: vNorm
+  };
+  var depart = {
+    x: Math.max(-0.3, Math.min(0.3, viseX)),
+    // La hauteur actuelle du doigt ajuste aussi la visée, en douceur pour
+    // ne pas doubler brutalement l'effet de la charge.
+    y: DEPART.y + Math.max(-0.16, Math.min(0.16, (viseY - DEPART.y) * 0.35)),
+    z: DEPART.z
+  };
+  return {
+    annule: annule,
+    lancable: !annule,
+    charge: charge,
+    puissancePourcent: Math.round(charge * 100),
+    deplacementHautPx: deplacementHautPx,
+    vitesse: vitesse,
+    depart: depart,
+    impact: simulerTrajectoire(depart, vitesse),
+    incertitude: 0,
+    tremblementNeutralise: true
+  };
+}
+
+// Paramètres à lancer au relâcher en mode Aperçu : exactement ceux du
+// dernier aperçu affiché, sans expiration temporelle puisque la puissance
+// est maintenue. Null dans la zone d'annulation.
+function parametresApercuMaintenu(apercu) {
+  if (!apercu || apercu.annule || !apercu.lancable) return null;
+  return { vitesse: apercu.vitesse, depart: apercu.depart, impact: apercu.impact };
+}
+
+// Points de la trajectoire à dessiner, du départ à l'impact. L'écart visuel
+// initial (fléchette dessinée au-dessus du doigt) se résorbe en ~120 ms de
+// temps réel, comme pendant le vol ralenti, donc la courbe part de la
+// fléchette visible et rejoint la trajectoire calculée.
+function pointsTrajectoire(depart, vitesse, impact, ecartVisuel, nombre) {
+  var points = [];
+  var n = nombre || 33;
+  for (var i = 0; i < n; i++) {
+    var t = impact.t * i / (n - 1);
+    var resorption = Math.max(0, 1 - (t * 1.55) / 0.12);
+    resorption *= resorption;
+    points.push({
+      x: depart.x + vitesse.x * t + ecartVisuel.x * resorption,
+      y: depart.y + vitesse.y * t - 0.5 * GRAVITE * t * t + ecartVisuel.y * resorption,
+      z: depart.z + vitesse.z * t + ecartVisuel.z * resorption
+    });
+  }
+  return points;
+}
+
+/* LOGIQUE PURE FIN */
+
+function el(id) { return document.getElementById(id); }
+
+if (typeof THREE === "undefined") {
+  el("erreur").style.display = "flex";
+  throw new Error("Three.js non chargé");
+}
+
+// ---------- Sons Web Audio ----------
+var contexteAudio = null;
+var sonActif = true;
+try { sonActif = localStorage.getItem("darts_son") !== "0"; } catch (e) {}
+function audio() {
+  if (!contexteAudio) {
+    try { contexteAudio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) {}
+  }
+  if (contexteAudio && contexteAudio.state === "suspended") contexteAudio.resume();
+  return contexteAudio;
+}
+function bruit(duree, frequence, gainMax, typeFiltre) {
+  if (!sonActif) return;
+  var ctx = audio(); if (!ctx) return;
+  var n = Math.floor(ctx.sampleRate * duree);
+  var tampon = ctx.createBuffer(1, n, ctx.sampleRate);
+  var donnees = tampon.getChannelData(0);
+  for (var i = 0; i < n; i++) donnees[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  var source = ctx.createBufferSource(); source.buffer = tampon;
+  var filtre = ctx.createBiquadFilter(); filtre.type = typeFiltre || "bandpass"; filtre.frequency.value = frequence;
+  var gain = ctx.createGain();
+  gain.gain.setValueAtTime(gainMax, ctx.currentTime);
+  gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + duree);
+  source.connect(filtre); filtre.connect(gain); gain.connect(ctx.destination);
+  source.start();
+}
+function ton(frequence, duree, gainMax, delai, type) {
+  if (!sonActif) return;
+  var ctx = audio(); if (!ctx) return;
+  var t0 = ctx.currentTime + (delai || 0);
+  var osc = ctx.createOscillator(); osc.type = type || "sine"; osc.frequency.value = frequence;
+  var gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, t0);
+  gain.gain.exponentialRampToValueAtTime(gainMax, t0 + 0.015);
+  gain.gain.exponentialRampToValueAtTime(0.001, t0 + duree);
+  osc.connect(gain); gain.connect(ctx.destination);
+  osc.start(t0); osc.stop(t0 + duree + 0.05);
+}
+function sonLancer() { bruit(0.22, 900, 0.12); }
+function sonImpact() { bruit(0.09, 240, 0.3, "lowpass"); ton(85, 0.16, 0.25, 0, "sine"); }
+function sonBon() { ton(660, 0.14, 0.14, 0, "triangle"); ton(880, 0.2, 0.14, 0.09, "triangle"); }
+function sonBust() { ton(220, 0.25, 0.16, 0, "triangle"); ton(165, 0.35, 0.16, 0.14, "triangle"); }
+function sonVictoire() {
+  [523, 659, 784, 1047].forEach(function (f, i) { ton(f, 0.32, 0.16, i * 0.12, "triangle"); });
+}
+function majBoutonSon() { el("btn-son").textContent = sonActif ? "🔊" : "🔇"; }
+majBoutonSon();
+el("btn-son").addEventListener("click", function () {
+  sonActif = !sonActif;
+  try { localStorage.setItem("darts_son", sonActif ? "1" : "0"); } catch (e) {}
+  majBoutonSon();
+  if (sonActif) ton(660, 0.12, 0.12);
+});
+
+// ---------- Scène 3D ----------
+var conteneur = el("scene");
+var scene = new THREE.Scene();
+scene.background = new THREE.Color(0x1c130c);
+scene.fog = new THREE.Fog(0x1c130c, 4.5, 9);
+
+var camera = new THREE.PerspectiveCamera(40, 1, 0.05, 30);
+var CAM_BASE = new THREE.Vector3(0, 1.62, 2.9);
+var CIBLE_BASE = new THREE.Vector3(0, 1.64, 0);
+camera.position.copy(CAM_BASE);
+var camCiblePos = CAM_BASE.clone();
+var camCibleRegard = CIBLE_BASE.clone();
+var camRegard = CIBLE_BASE.clone();
+
+var renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+conteneur.appendChild(renderer.domElement);
+
+function redimensionner() {
+  var w = window.innerWidth, h = window.innerHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.fov = camera.aspect < 1 ? 42 : 46;
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", redimensionner);
+redimensionner();
+
+scene.add(new THREE.AmbientLight(0xffe6c4, 0.55));
+var lampe = new THREE.SpotLight(0xffd9a0, 1.15, 8, 0.62, 0.45, 1);
+lampe.position.set(0, 2.85, 1.5);
+lampe.target.position.set(0, HAUTEUR_CENTRE, 0);
+lampe.castShadow = true;
+lampe.shadow.mapSize.set(1024, 1024);
+scene.add(lampe); scene.add(lampe.target);
+var remplissage = new THREE.PointLight(0xffb36b, 0.35, 7);
+remplissage.position.set(-1.6, 2.2, 2.2);
+scene.add(remplissage);
+
+// Mur, plancher, panneau feutré et cadre en bois : ambiance pub simple.
+var mur = new THREE.Mesh(
+  new THREE.PlaneGeometry(9, 4.2),
+  new THREE.MeshStandardMaterial({ color: 0x3a281a, roughness: 0.95 })
+);
+mur.position.set(0, 2.1, -0.07);
+mur.receiveShadow = true;
+scene.add(mur);
+
+var plancher = new THREE.Mesh(
+  new THREE.PlaneGeometry(9, 7),
+  new THREE.MeshStandardMaterial({ color: 0x4a3018, roughness: 0.85 })
+);
+plancher.rotation.x = -Math.PI / 2;
+plancher.position.set(0, 0, 2.2);
+plancher.receiveShadow = true;
+scene.add(plancher);
+
+var panneau = new THREE.Mesh(
+  new THREE.BoxGeometry(1.02, 1.24, 0.035),
+  new THREE.MeshStandardMaterial({ color: 0x1e3d2a, roughness: 1 })
+);
+panneau.position.set(0, HAUTEUR_CENTRE, -0.035);
+panneau.receiveShadow = true;
+scene.add(panneau);
+
+var bois = new THREE.MeshStandardMaterial({ color: 0x5a3a1e, roughness: 0.7 });
+[[0, 0.645, 1.1, 0.05], [0, -0.645, 1.1, 0.05], [-0.545, 0, 0.05, 1.24], [0.545, 0, 0.05, 1.24]].forEach(function (b) {
+  var cadre = new THREE.Mesh(new THREE.BoxGeometry(b[2], b[3], 0.06), bois);
+  cadre.position.set(b[0], HAUTEUR_CENTRE + b[1], -0.03);
+  cadre.castShadow = true;
+  scene.add(cadre);
+});
+
+// Abat-jour de la lampe au-dessus de la cible.
+var abatJour = new THREE.Mesh(
+  new THREE.ConeGeometry(0.17, 0.14, 24, 1, true),
+  new THREE.MeshStandardMaterial({ color: 0x1e5c3a, roughness: 0.5, side: THREE.DoubleSide })
+);
+abatJour.position.set(0, 2.62, 0.55);
+scene.add(abatJour);
+var ampoule = new THREE.Mesh(
+  new THREE.SphereGeometry(0.028, 16, 12),
+  new THREE.MeshBasicMaterial({ color: 0xffe2ae })
+);
+ampoule.position.set(0, 2.57, 0.55);
+scene.add(ampoule);
+
+// ---------- Cible dessinée sur canvas ----------
+var RAYON_NUMEROS = 0.315;
+function textureCible() {
+  var taille = 1024, c = taille / 2;
+  var echelle = c / RAYON_NUMEROS; // pixels par mètre
+  var canvas = document.createElement("canvas");
+  canvas.width = canvas.height = taille;
+  var ctx = canvas.getContext("2d");
+  var NOIR = "#1a1a1a", CREME = "#e9d9ae", ROUGE = "#c0272d", VERT = "#1e7a46";
+  // Fond noir de l'anneau des numéros.
+  ctx.fillStyle = "#111111";
+  ctx.beginPath(); ctx.arc(c, c, RAYON_NUMEROS * echelle, 0, Math.PI * 2); ctx.fill();
+
+  function secteurPath(rInt, rExt, i) {
+    // Secteur i centré à i*18° horaire depuis le haut.
+    var a0 = (i * 18 - 9 - 90) * Math.PI / 180;
+    var a1 = (i * 18 + 9 - 90) * Math.PI / 180;
+    ctx.beginPath();
+    ctx.arc(c, c, rExt * echelle, a0, a1);
+    ctx.arc(c, c, rInt * echelle, a1, a0, true);
+    ctx.closePath();
+  }
+  for (var i = 0; i < 20; i++) {
+    var pair = i % 2 === 0; // le 20 (i=0) est noir, doubles/triples rouges
+    ctx.fillStyle = pair ? NOIR : CREME;
+    secteurPath(RAYONS.bullExt, RAYONS.doubleExt, i); ctx.fill();
+    ctx.fillStyle = pair ? ROUGE : VERT;
+    secteurPath(RAYONS.doubleInt, RAYONS.doubleExt, i); ctx.fill();
+    secteurPath(RAYONS.tripleInt, RAYONS.tripleExt, i); ctx.fill();
+  }
+  ctx.fillStyle = VERT;
+  ctx.beginPath(); ctx.arc(c, c, RAYONS.bullExt * echelle, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = ROUGE;
+  ctx.beginPath(); ctx.arc(c, c, RAYONS.bullInt * echelle, 0, Math.PI * 2); ctx.fill();
+
+  // Fils de séparation.
+  ctx.strokeStyle = "rgba(210,210,215,0.85)";
+  ctx.lineWidth = 2;
+  [RAYONS.doubleExt, RAYONS.doubleInt, RAYONS.tripleExt, RAYONS.tripleInt, RAYONS.bullExt, RAYONS.bullInt].forEach(function (r) {
+    ctx.beginPath(); ctx.arc(c, c, r * echelle, 0, Math.PI * 2); ctx.stroke();
+  });
+  for (var j = 0; j < 20; j++) {
+    var a = (j * 18 - 9) * Math.PI / 180; // horaire depuis le haut
+    ctx.beginPath();
+    ctx.moveTo(c + Math.sin(a) * RAYONS.bullExt * echelle, c - Math.cos(a) * RAYONS.bullExt * echelle);
+    ctx.lineTo(c + Math.sin(a) * RAYONS.doubleExt * echelle, c - Math.cos(a) * RAYONS.doubleExt * echelle);
+    ctx.stroke();
+  }
+  // Numéros droits, lisibles.
+  ctx.fillStyle = "#f3e7cf";
+  ctx.font = "700 46px system-ui, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  for (var k = 0; k < 20; k++) {
+    var ang = k * 18 * Math.PI / 180;
+    var rn = 0.286 * echelle;
+    ctx.fillText("" + SECTEURS[k], c + Math.sin(ang) * rn, c - Math.cos(ang) * rn);
+  }
+  var tex = new THREE.CanvasTexture(canvas);
+  tex.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  return tex;
+}
+
+var corpsCible = new THREE.Mesh(
+  new THREE.CylinderGeometry(RAYON_NUMEROS, RAYON_NUMEROS, 0.045, 48),
+  new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.9 })
+);
+corpsCible.rotation.x = Math.PI / 2;
+corpsCible.position.set(0, HAUTEUR_CENTRE, 0.0);
+corpsCible.castShadow = true;
+scene.add(corpsCible);
+
+var faceCible = new THREE.Mesh(
+  new THREE.CircleGeometry(RAYON_NUMEROS, 64),
+  new THREE.MeshStandardMaterial({ map: textureCible(), roughness: 0.92 })
+);
+faceCible.position.set(0, HAUTEUR_CENTRE, 0.024);
+faceCible.receiveShadow = true;
+scene.add(faceCible);
+
+// ---------- Fléchette ----------
+// Construite pointe vers -Z, longueur totale ~0,21 m.
+function creerFlechette(couleurAilettes) {
+  var g = new THREE.Group();
+  var metal = new THREE.MeshStandardMaterial({ color: 0xb8bcc4, roughness: 0.35, metalness: 0.8 });
+  var pointe = new THREE.Mesh(new THREE.ConeGeometry(0.0035, 0.035, 10), metal);
+  pointe.rotation.x = -Math.PI / 2;
+  pointe.position.z = -0.085;
+  g.add(pointe);
+  var barillet = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.05, 14),
+    new THREE.MeshStandardMaterial({ color: 0x8a6d3b, roughness: 0.4, metalness: 0.7 }));
+  barillet.rotation.x = Math.PI / 2;
+  barillet.position.z = -0.042;
+  g.add(barillet);
+  var tige = new THREE.Mesh(new THREE.CylinderGeometry(0.0028, 0.0028, 0.045, 8),
+    new THREE.MeshStandardMaterial({ color: 0x222222, roughness: 0.6 }));
+  tige.rotation.x = Math.PI / 2;
+  tige.position.z = 0.006;
+  g.add(tige);
+  var ailetteMat = new THREE.MeshStandardMaterial({
+    color: couleurAilettes, roughness: 0.55, side: THREE.DoubleSide
+  });
+  [0, Math.PI / 2].forEach(function (rot) {
+    var forme = new THREE.Shape();
+    forme.moveTo(0, 0);
+    forme.lineTo(0.052, 0.006);
+    forme.lineTo(0.058, 0.026);
+    forme.lineTo(0.012, 0.02);
+    forme.closePath();
+    var ailette = new THREE.Mesh(new THREE.ShapeGeometry(forme), ailetteMat);
+    // Plan vertical le long de Z : x de la forme devient -z, y reste y.
+    ailette.rotation.y = Math.PI / 2;
+    var support = new THREE.Group();
+    support.add(ailette);
+    support.rotation.z = rot;
+    support.position.z = 0.082;
+    g.add(support);
+  });
+  g.traverse(function (o) { if (o.isMesh) o.castShadow = true; });
+  return g;
+}
+
+var COULEURS = [0xc0272d, 0x2456c8, 0xe8a13a];
+var flechetteMain = creerFlechette(COULEURS[0]);
+flechetteMain.scale.setScalar(1.15);
+scene.add(flechetteMain);
+var flechettesPlantees = [];
+var marqueursImpact = [];
+// Mode Aperçu : désactivé par défaut pour garder le défi, choix mémorisé.
+var apercuActif = false;
+try { apercuActif = localStorage.getItem("darts_apercu") === "1"; } catch (e) {}
+var apercuTexte = "";
+var apercuMaintenu = null; // dernier aperçu stable affiché, réutilisé au relâcher
+var groupeApercu = new THREE.Group();
+var matApercu = new THREE.MeshBasicMaterial({
+  color: 0x57e6ff, transparent: true, opacity: 0.95,
+  depthTest: false, side: THREE.DoubleSide
+});
+var anneauApercu = new THREE.Mesh(new THREE.RingGeometry(0.017, 0.023, 40), matApercu);
+anneauApercu.renderOrder = 30;
+groupeApercu.add(anneauApercu);
+var pointApercu = new THREE.Mesh(new THREE.CircleGeometry(0.0038, 20), matApercu);
+pointApercu.renderOrder = 31;
+groupeApercu.add(pointApercu);
+groupeApercu.visible = false;
+scene.add(groupeApercu);
+var geometrieTrajectoire = new THREE.BufferGeometry();
+geometrieTrajectoire.setAttribute("position", new THREE.BufferAttribute(new Float32Array(33 * 3), 3));
+var ligneTrajectoire = new THREE.Line(geometrieTrajectoire, new THREE.LineDashedMaterial({
+  color: 0x57e6ff, transparent: true, opacity: 0.8,
+  dashSize: 0.035, gapSize: 0.025, depthTest: false
+}));
+ligneTrajectoire.renderOrder = 28;
+ligneTrajectoire.visible = false;
+ligneTrajectoire.frustumCulled = false;
+scene.add(ligneTrajectoire);
+// Pointe de la fléchette dans son repère local (voir creerFlechette) :
+// cône centré à z=-0,085, longueur 0,035, donc apex à z=-0,1025.
+var POINTE_LOCALE = new THREE.Vector3(0, 0, -0.1025);
+
+// ---------- État du jeu ----------
+var etat = etatInitial501();
+var phase = "pret"; // pret, vise, vol, zoom, fin
+var generation = 0;
+var record = null;
+try {
+  var r = parseInt(localStorage.getItem("darts_record"), 10);
+  if (r > 0) record = r;
+} catch (e) {}
+
+var viseX = 0;           // point de visée logique, celui du doigt (m)
+var viseY = 1.18;        // bas centre, visible avant le premier toucher
+var viseVisuelX = 0;     // position dessinée, décalée au-dessus du doigt
+var viseVisuelY = 1.18;
+var debutVisee = 0;      // pour le tremblement qui se calme
+var vol = null;          // { depart, vitesse, impact, tDebut, duree }
+
+function attendre(ms, gen) {
+  return new Promise(function (resoudre) {
+    setTimeout(function () { resoudre(gen === generation); }, ms);
+  });
+}
+
+function majHUD() {
+  el("reste").textContent = etat.reste;
+  var boites = el("lancers").children;
+  for (var i = 0; i < 3; i++) {
+    var l = etat.lancers[i];
+    boites[i].textContent = l ? l.label.replace("Centre 50", "50").replace("Bull 25", "25") : "·";
+    boites[i].className = "lancer" + (l ? "" : " vide");
+  }
+  el("total-manche").textContent = "Total : " + etat.totalManche;
+  var restantes = 3 - etat.lancers.length;
+  var sortie = (phase !== "fin" && restantes > 0) ? trouverSortie(etat.reste, restantes) : null;
+  el("sortie").textContent = sortie ? "Sortie : " + sortie.join(" · ") : "";
+  el("flechettes-compte").textContent =
+    "Fléchettes : " + etat.flechettes + (record ? " · Record : " + record : "");
+}
+
+var toastTimer = null;
+function toast(gros, detail, classe, duree) {
+  var t = el("toast");
+  t.querySelector(".gros").textContent = gros;
+  t.querySelector(".detail").textContent = detail || "";
+  t.className = "visible" + (classe ? " " + classe : "");
+  if (toastTimer) clearTimeout(toastTimer);
+  toastTimer = setTimeout(function () { t.className = ""; }, duree || 2400);
+}
+function hint(texte) {
+  var h = el("hint");
+  if (!texte) { h.className = "cache"; return; }
+  h.textContent = texte;
+  h.className = "";
+}
+function texteHintVisee() {
+  return apercuActif
+    ? "Aperçu : glisse ↑, tiens pour viser, relâche."
+    : "Touche l’écran : la fléchette se place au-dessus de ton doigt. Glisse vers le haut pour lancer.";
+}
+
+function nouvelleFlechetteMain() {
+  flechetteMain = creerFlechette(COULEURS[etat.lancers.length % 3]);
+  flechetteMain.scale.setScalar(1.15);
+  scene.add(flechetteMain);
+  viseX = 0;
+  viseY = 1.18;
+  viseVisuelX = 0;
+  viseVisuelY = 1.18;
+  debutVisee = performance.now();
+  phase = "pret";
+}
+
+function nettoyerPlantees() {
+  flechettesPlantees.forEach(function (f) { scene.remove(f); });
+  flechettesPlantees = [];
+  marqueursImpact.forEach(function (m) { scene.remove(m); });
+  marqueursImpact = [];
+}
+
+// Anneau doré + point au centre, exactement au point d'impact calculé,
+// dessiné par-dessus la fléchette pour ne jamais être masqué par elle.
+function ajouterMarqueurImpact(x, y) {
+  var groupe = new THREE.Group();
+  var mat = new THREE.MeshBasicMaterial({
+    color: 0xffd94d, transparent: true, opacity: 0.95,
+    depthTest: false, side: THREE.DoubleSide
+  });
+  var anneau = new THREE.Mesh(new THREE.RingGeometry(0.016, 0.0215, 40), mat);
+  anneau.renderOrder = 20;
+  groupe.add(anneau);
+  var point = new THREE.Mesh(new THREE.CircleGeometry(0.0035, 20), mat);
+  point.renderOrder = 21;
+  groupe.add(point);
+  groupe.position.set(x, y, 0.03);
+  scene.add(groupe);
+  marqueursImpact.push(groupe);
+  return groupe;
+}
+
+function cacherApercu() {
+  apercuMaintenu = null;
+  groupeApercu.visible = false;
+  ligneTrajectoire.visible = false;
+  var label = el("apercu-label");
+  label.style.display = "none";
+  apercuTexte = "";
+}
+
+function majBoutonApercu() {
+  var b = el("btn-apercu");
+  b.className = "btn" + (apercuActif ? " actif" : "");
+  b.setAttribute("aria-pressed", apercuActif ? "true" : "false");
+  b.textContent = apercuActif ? "👁 Aperçu ✓" : "👁 Aperçu";
+}
+el("btn-apercu").addEventListener("click", function () {
+  apercuActif = !apercuActif;
+  try { localStorage.setItem("darts_apercu", apercuActif ? "1" : "0"); } catch (e) {}
+  majBoutonApercu();
+  if (!apercuActif) {
+    cacherApercu();
+    el("repere-doigt").className = "";
+  } else if (phase === "vise") {
+    majApercu();
+  }
+  if (phase === "pret") hint(texteHintVisee());
+});
+
+// Recalcule et dessine le viseur stable. Aucune entrée temporelle : à
+// position de doigt égale, le marqueur est strictement identique d'une
+// image à l'autre, même après une longue visée immobile.
+function majApercu() {
+  if (!apercuActif || phase !== "vise" || !points.length || !departGeste) {
+    cacherApercu();
+    return;
+  }
+  var point = points[points.length - 1];
+  var apercu = calculerApercuMaintenu(departGeste, point,
+    window.innerWidth, window.innerHeight, viseX, viseY);
+  apercuMaintenu = apercu;
+  el("repere-doigt").className = apercu.annule ? "annulation" : "";
+
+  var label = el("apercu-label");
+  if (apercu.annule) {
+    groupeApercu.visible = false;
+    ligneTrajectoire.visible = false;
+    var texteAnnulation = "Annulation · glisse ↑ pour charger";
+    if (texteAnnulation !== apercuTexte) {
+      apercuTexte = texteAnnulation;
+      label.textContent = texteAnnulation;
+      label.className = "annulation";
+      label.style.display = "block";
+    }
+    return;
+  }
+
+  var impact = apercu.impact;
+  matApercu.color.setHex(0x57e6ff);
+  ligneTrajectoire.material.color.setHex(0x57e6ff);
+
+  if (impact.type === "mur") {
+    groupeApercu.position.set(impact.x, impact.y, 0.035);
+    groupeApercu.rotation.set(0, 0, 0);
+  } else {
+    groupeApercu.position.set(impact.x, 0.025, impact.z);
+    groupeApercu.rotation.set(-Math.PI / 2, 0, 0);
+  }
+  groupeApercu.visible = true;
+
+  var ecartVisuel = {
+    x: viseVisuelX - apercu.depart.x,
+    y: viseVisuelY - apercu.depart.y,
+    z: PLAN_VISEE_Z - DEPART.z
+  };
+  var pts = pointsTrajectoire(apercu.depart, apercu.vitesse, impact, ecartVisuel, 33);
+  var positions = geometrieTrajectoire.attributes.position.array;
+  pts.forEach(function (pt, i) {
+    positions[i * 3] = pt.x;
+    positions[i * 3 + 1] = pt.y;
+    positions[i * 3 + 2] = pt.z;
+  });
+  geometrieTrajectoire.attributes.position.needsUpdate = true;
+  ligneTrajectoire.computeLineDistances();
+  ligneTrajectoire.visible = true;
+
+  var texte;
+  if (impact.type === "plancher") {
+    texte = "Aperçu stable : plancher · puissance " + apercu.puissancePourcent + " %";
+  } else {
+    var resultat = scoreImpact(impact.x, impact.y - HAUTEUR_CENTRE);
+    texte = resultat.points > 0
+      ? "Aperçu stable : " + resultat.label + " = " + resultat.points
+      : "Aperçu stable : hors de la cible";
+    texte += " · puissance " + apercu.puissancePourcent + " %";
+  }
+  if (texte !== apercuTexte) {
+    apercuTexte = texte;
+    label.textContent = texte;
+    label.className = "";
+    label.style.display = "block";
+  }
+}
+
+function recommencer() {
+  generation++;
+  cacherApercu();
+  nettoyerPlantees();
+  if (flechetteMain && flechetteMain.parent) scene.remove(flechetteMain);
+  etat = etatInitial501();
+  camCiblePos.copy(CAM_BASE);
+  camCibleRegard.copy(CIBLE_BASE);
+  el("panneau-fin").className = "panneau-fond";
+  nouvelleFlechetteMain();
+  hint(texteHintVisee());
+  majHUD();
+}
+el("btn-recommencer").addEventListener("click", recommencer);
+el("btn-rejouer").addEventListener("click", recommencer);
+
+// ---------- Geste de lancer ----------
+var pointeurActif = null;
+var points = []; // {x, y, t}
+var departGeste = null;
+
+conteneur.addEventListener("pointerdown", function (ev) {
+  audio();
+  if (phase !== "pret" || pointeurActif !== null) return;
+  if (ev.clientX < 18 || ev.clientX > window.innerWidth - 18) return; // bord : geste système
+  pointeurActif = ev.pointerId;
+  points = [{ x: ev.clientX, y: ev.clientY, t: ev.timeStamp }];
+  departGeste = { x: ev.clientX, y: ev.clientY };
+  var visee = positionViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseX = visee.x; viseY = visee.y;
+  var visuel = positionFlechetteViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseVisuelX = visuel.x; viseVisuelY = visuel.y;
+  montrerRepereDoigt(ev.clientX, ev.clientY);
+  phase = "vise";
+  hint("");
+  if (apercuActif) majApercu();
+  try { conteneur.setPointerCapture(ev.pointerId); } catch (e) {}
+});
+conteneur.addEventListener("pointermove", function (ev) {
+  if (ev.pointerId !== pointeurActif || phase !== "vise") return;
+  // Événements coalescés et horodatages réels : sans eux, le dernier
+  // segment du flick est perdu ou daté à l'exécution du gestionnaire,
+  // et la vitesse calculée ne correspond plus au geste.
+  var echantillons = (ev.getCoalescedEvents && ev.getCoalescedEvents().length)
+    ? ev.getCoalescedEvents() : [ev];
+  echantillons.forEach(function (e) {
+    points.push({ x: e.clientX, y: e.clientY, t: e.timeStamp });
+  });
+  if (points.length > 120) points.splice(0, points.length - 120);
+  var visee = positionViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseX = visee.x; viseY = visee.y;
+  var visuel = positionFlechetteViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseVisuelX = visuel.x; viseVisuelY = visuel.y;
+  montrerRepereDoigt(ev.clientX, ev.clientY);
+  if (apercuActif) majApercu();
+});
+function montrerRepereDoigt(x, y) {
+  var r = el("repere-doigt");
+  r.style.display = "block";
+  r.style.transform = "translate(" + x + "px," + y + "px)";
+}
+function cacherRepereDoigt() { var r = el("repere-doigt"); r.style.display = "none"; r.className = ""; }
+
+function finGeste(ev, annuleSysteme) {
+  if (ev.pointerId !== pointeurActif) return;
+  pointeurActif = null;
+  cacherRepereDoigt();
+  var etatApercu = apercuActif ? apercuMaintenu : null;
+  cacherApercu();
+  if (phase !== "vise") return;
+  if (annuleSysteme) {
+    phase = "pret"; viseX = 0; viseY = 1.18; viseVisuelX = 0; viseVisuelY = 1.18;
+    hint(texteHintVisee());
+    return;
+  }
+  if (apercuActif) {
+    // Viseur stable : on lance exactement le dernier aperçu affiché.
+    // Le point de relâcher ne recalcule rien, donc aucun dernier segment
+    // de geste ne peut déplacer l'impact hors du marqueur montré.
+    var parametres = parametresApercuMaintenu(etatApercu);
+    if (!parametres) {
+      phase = "pret"; viseX = 0; viseY = 1.18; viseVisuelX = 0; viseVisuelY = 1.18;
+      hint("Lancer annulé — aucune fléchette utilisée.");
+      return;
+    }
+    lancer(parametres.vitesse, { depart: parametres.depart, fige: true });
+    return;
+  }
+  var maintenant = ev.timeStamp;
+  var viseeFin = positionViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseX = viseeFin.x; viseY = viseeFin.y;
+  var visuelFin = positionFlechetteViseeEcran(ev.clientX, ev.clientY, window.innerWidth, window.innerHeight);
+  viseVisuelX = visuelFin.x; viseVisuelY = visuelFin.y;
+  points.push({ x: ev.clientX, y: ev.clientY, t: maintenant });
+  var geste = gesteDepuisPoints(points, maintenant,
+    window.innerWidth, window.innerHeight, departGeste.x);
+  var vitesse = vitesseDepuisGeste(geste);
+  if (vitesse.vNorm < 0.5) {
+    phase = "pret";
+    viseX = 0; viseY = 1.18; viseVisuelX = 0; viseVisuelY = 1.18;
+    hint("Trop mou — glisse plus vite vers le haut pour lancer.");
+    return;
+  }
+  lancer(vitesse);
+}
+conteneur.addEventListener("pointerup", function (ev) { finGeste(ev, false); });
+conteneur.addEventListener("pointercancel", function (ev) { finGeste(ev, true); });
+
+function lancer(vitesse, options) {
+  var gen = generation;
+  cacherApercu();
+  if (!options || !options.fige) {
+    // Léger tremblement de main du lancer au flick, sans aperçu.
+    var maintenant = performance.now();
+    vitesse = appliquerTremblement(vitesse, (maintenant - debutVisee) / 1000, maintenant / 1000);
+  }
+  // En mode Aperçu, depart et vitesse sont ceux du viseur stable affiché,
+  // tremblement neutralisé : impact réel = marqueur montré.
+  var depart = (options && options.depart)
+    ? { x: options.depart.x, y: options.depart.y, z: options.depart.z }
+    : { x: Math.max(-0.3, Math.min(0.3, viseX)), y: DEPART.y, z: DEPART.z };
+  var impact = simulerTrajectoire(depart, vitesse);
+  vol = {
+    depart: depart, vitesse: vitesse, impact: impact,
+    // Écart visuel initial (fléchette dessinée au-dessus du doigt) résorbé
+    // en ~120 ms : départ, trajectoire et impact calculés ne changent pas,
+    // et la fléchette part d'où on la voit, sans saut.
+    ecartVisuel: { x: viseVisuelX - depart.x, y: viseVisuelY - depart.y, z: PLAN_VISEE_Z - DEPART.z },
+    tDebut: performance.now(),
+    duree: Math.max(0.32, impact.t * 1.55) // léger ralenti pour suivre la fléchette
+  };
+  phase = "vol";
+  sonLancer();
+  if (navigator.vibrate) navigator.vibrate(12);
+  // La séquence d'impact est déclenchée par la boucle quand le vol se termine.
+  vol.gen = gen;
+}
+
+function descriptionResultat(resultat) {
+  if (resultat.type === "triple") return "Triple " + resultat.secteur;
+  if (resultat.type === "double") return "Double " + resultat.secteur;
+  if (resultat.type === "simple") return "Simple " + resultat.secteur;
+  if (resultat.type === "bull") return "Bull extérieur";
+  if (resultat.type === "centre") return "Centre";
+  return "Hors de la cible";
+}
+
+function impactAtteint() {
+  var gen = vol.gen;
+  var impact = vol.impact;
+  // La fléchette reste plantée pointe exactement au point d'impact calculé :
+  // on recule le groupe de l'offset de la pointe dans son orientation
+  // d'arrivée, sinon la pointe visible est décalée du point scoré
+  // (jusqu'à ~30 mm, plus de deux fois la largeur d'un anneau).
+  flechetteMain.scale.setScalar(1);
+  var pointeCible;
+  if (impact.type === "mur") {
+    var rImpact = Math.hypot(impact.x, impact.y - HAUTEUR_CENTRE);
+    var zPointe = rImpact <= RAYON_NUMEROS ? 0.02
+      : (Math.abs(impact.x) < 0.51 && Math.abs(impact.y - HAUTEUR_CENTRE) < 0.62 ? -0.02 : -0.07);
+    pointeCible = new THREE.Vector3(impact.x, impact.y, zPointe);
+  } else {
+    pointeCible = new THREE.Vector3(impact.x, 0.02, impact.z);
+  }
+  var offsetPointe = POINTE_LOCALE.clone().applyQuaternion(flechetteMain.quaternion);
+  flechetteMain.position.copy(pointeCible).sub(offsetPointe);
+  flechettesPlantees.push(flechetteMain);
+  if (impact.type === "mur") ajouterMarqueurImpact(impact.x, impact.y);
+  sonImpact();
+  if (navigator.vibrate) navigator.vibrate(35);
+
+  var resultat;
+  if (impact.type === "mur") {
+    resultat = scoreImpact(impact.x, impact.y - HAUTEUR_CENTRE);
+  } else {
+    resultat = { points: 0, label: "Manqué", type: "hors", estDouble: false, secteur: 0 };
+  }
+  var application = appliquerLancer(etat, resultat);
+  etat = application.etat;
+  var evenement = application.evenement;
+  phase = "zoom";
+  majHUD();
+
+  var titreScore = resultat.points > 0
+    ? resultat.label + " = " + resultat.points
+    : "Manqué = 0";
+  if (evenement === "bust") {
+    toast("BUST!", titreScore + " — manche annulée, retour à " + etat.reste, "bust", 2600);
+    sonBust();
+  } else if (evenement === "gagne") {
+    toast(titreScore, descriptionResultat(resultat) + " — sortie sur un double!", "bon", 2600);
+    sonVictoire();
+  } else if (resultat.points > 0) {
+    toast(titreScore, descriptionResultat(resultat) + " · reste " + etat.reste,
+      resultat.points >= 40 ? "bon" : "", 2600);
+    if (resultat.points >= 40) sonBon();
+  } else {
+    toast(titreScore, impact.type === "plancher" ? "Dans le plancher…" : "Hors de la cible", "", 2600);
+  }
+
+  // Zoom franc sur le point d'impact, tenu assez longtemps pour lire
+  // l'anneau touché, puis retour.
+  if (impact.type === "mur") {
+    camCiblePos.set(impact.x * 0.72, impact.y + 0.04, 0.85);
+    camCibleRegard.set(impact.x, impact.y, 0);
+  }
+
+  attendre(2400, gen).then(function (ok) {
+    if (!ok) return;
+    camCiblePos.copy(CAM_BASE);
+    camCibleRegard.copy(CIBLE_BASE);
+    return attendre(650, gen);
+  }).then(function (ok) {
+    if (!ok) return;
+    if (evenement === "gagne") {
+      phase = "fin";
+      var nouveauRecord = false;
+      if (!record || etat.flechettes < record) {
+        record = etat.flechettes;
+        nouveauRecord = true;
+        try { localStorage.setItem("darts_record", "" + record); } catch (e) {}
+      }
+      el("fin-texte").textContent =
+        "501 terminé en " + etat.flechettes + " fléchettes." +
+        (nouveauRecord ? " Nouveau record!" : " Ton record : " + record + " fléchettes.");
+      el("panneau-fin").className = "panneau-fond ouvert";
+      majHUD();
+      return;
+    }
+    if (evenement === "manche" || evenement === "bust") {
+      if (evenement === "manche") {
+        toast(etat.totalManche + " points", "Manche terminée — reste " + etat.reste, etat.totalManche >= 100 ? "bon" : "");
+      }
+      etat = mancheSuivante(etat);
+      nettoyerPlantees();
+    }
+    nouvelleFlechetteMain();
+    majHUD();
+  });
+}
+
+// ---------- Boucle de rendu, delta-temps (indépendante du 120 Hz) ----------
+var dernierTemps = performance.now();
+var axeAvant = new THREE.Vector3(0, 0, -1);
+var tmpDir = new THREE.Vector3();
+var tmpQuat = new THREE.Quaternion();
+
+function boucle(maintenant) {
+  requestAnimationFrame(boucle);
+  var dt = Math.min(0.05, (maintenant - dernierTemps) / 1000);
+  dernierTemps = maintenant;
+  var t = maintenant / 1000;
+
+  if (phase === "vise" && apercuActif) majApercu();
+
+  if ((phase === "pret" || phase === "vise") && flechetteMain) {
+    // Tremblement de main visible sans aperçu, qui se calme pendant la
+    // visée. En mode Aperçu, il est neutralisé pour un viseur stable.
+    var viseeSecondes = (maintenant - debutVisee) / 1000;
+    var amp = apercuActif ? 0 : 0.011 * Math.exp(-viseeSecondes / 1.6) + 0.0025;
+    flechetteMain.position.set(
+      viseVisuelX + Math.sin(t * 7.3) * amp,
+      viseVisuelY + Math.cos(t * 8.9) * amp * 0.8,
+      PLAN_VISEE_Z
+    );
+    flechetteMain.rotation.set(0.22 + Math.sin(t * 5.1) * amp * 1.6, 0, Math.cos(t * 6.2) * amp * 1.6);
+  }
+
+  if (phase === "vol" && vol) {
+    var ecoule = (maintenant - vol.tDebut) / 1000;
+    var tempsReel = Math.min(vol.impact.t, ecoule / 1.55);
+    var d = vol.depart, v = vol.vitesse;
+    var resorption = Math.max(0, 1 - ecoule / 0.12);
+    resorption *= resorption;
+    flechetteMain.position.set(
+      d.x + v.x * tempsReel + vol.ecartVisuel.x * resorption,
+      d.y + v.y * tempsReel - 0.5 * GRAVITE * tempsReel * tempsReel + vol.ecartVisuel.y * resorption,
+      d.z + v.z * tempsReel + vol.ecartVisuel.z * resorption
+    );
+    flechetteMain.scale.setScalar(1 + 0.15 * Math.max(0, 1 - ecoule / vol.duree));
+    tmpDir.set(v.x, v.y - GRAVITE * tempsReel, v.z).normalize();
+    tmpQuat.setFromUnitVectors(axeAvant, tmpDir);
+    flechetteMain.quaternion.copy(tmpQuat);
+    if (ecoule >= vol.duree) {
+      var volTermine = vol;
+      vol = null;
+      vol = volTermine; // impactAtteint lit vol.impact
+      impactAtteint();
+      vol = null;
+    }
+  }
+
+  // Le marqueur du dernier impact pulse doucement pour attirer l'œil.
+  if (marqueursImpact.length) {
+    var dernier = marqueursImpact[marqueursImpact.length - 1];
+    var pulsation = 1 + 0.16 * Math.sin(t * 6);
+    dernier.scale.set(pulsation, pulsation, 1);
+  }
+
+  // Caméra douce vers sa cible (zoom impact / retour).
+  var k = 1 - Math.exp(-dt * 4.2);
+  camera.position.lerp(camCiblePos, k);
+  camRegard.lerp(camCibleRegard, k);
+  camera.lookAt(camRegard);
+
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(boucle);
+
+// ---------- Plein écran, instructions, geste retour ----------
+el("btn-plein-ecran").addEventListener("click", function () {
+  var doc = document;
+  if (doc.fullscreenElement) { doc.exitFullscreen(); return; }
+  var racine = doc.documentElement;
+  var demande = racine.requestFullscreen
+    ? racine.requestFullscreen({ navigationUI: "hide" }).catch(function () { return racine.requestFullscreen(); })
+    : Promise.reject();
+  demande.catch(function () {});
+});
+el("btn-info").addEventListener("click", function () {
+  el("panneau-info").className = "panneau-fond ouvert";
+});
+el("btn-fermer-info").addEventListener("click", function () {
+  el("panneau-info").className = "panneau-fond";
+});
+el("panneau-info").addEventListener("click", function (ev) {
+  if (ev.target === el("panneau-info")) el("panneau-info").className = "panneau-fond";
+});
+
+var dernierRetour = 0;
+try { history.pushState({ darts: true }, ""); } catch (e) {}
+window.addEventListener("popstate", function () {
+  if (el("panneau-info").className.indexOf("ouvert") >= 0) {
+    el("panneau-info").className = "panneau-fond";
+    try { history.pushState({ darts: true }, ""); } catch (e) {}
+    return;
+  }
+  var maintenant = Date.now();
+  if (maintenant - dernierRetour < 2500) return; // deuxième retour : on laisse quitter
+  dernierRetour = maintenant;
+  toast("↩️", "Encore un retour pour quitter", "");
+  try { history.pushState({ darts: true }, ""); } catch (e) {}
+});
+
+majBoutonApercu();
+hint(texteHintVisee());
+majHUD();
+</script>
+</body>
+</html>
